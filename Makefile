@@ -6,7 +6,7 @@ EDITION ?= standard
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.edition=$(EDITION)
 
 .PHONY: help dev stop build build-go build-web build-ai test test-go test-py lint fmt \
-        install deps editions smoke compose-up compose-down clean
+        install deps editions migrate smoke compose-up compose-down clean
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "};{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
@@ -52,6 +52,9 @@ fmt: ## 格式化
 
 editions: ## 校验版本清单
 	cd backend-go && go run ./cmd/openforum editions --dir ../editions
+
+migrate: ## 应用 SQL 迁移
+	cd backend-go && go run ./cmd/openforum migrate
 
 smoke: ## 对运行中的实例做冒烟
 	bash tests/smoke.sh $${BASE_URL:-http://localhost:8080}

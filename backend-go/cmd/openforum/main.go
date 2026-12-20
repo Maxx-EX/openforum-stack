@@ -163,7 +163,25 @@ func cmdMigrate() error {
 		return err
 	}
 	defer st.Close()
-	fmt.Println("migrations applied")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if err := st.Migrate(); err != nil {
+		return err
+	}
+	var rows []struct {
+		Version   string
+		AppliedAt time.Time
+		Duration  int64
+	}
+	if err := st.DB.WithContext(ctx).Table("schema_migrations").
+		Order("version ASC").Find(&rows).Error; err != nil {
+		return err
+	}
+	for _, r := range rows {
+		fmt.Printf("  ✓ %-34s %s (%dms)\n", r.Version,
+			r.AppliedAt.Format("2006-01-02 15:04:05"), r.Duration)
+	}
+	fmt.Printf("migrations up to date: %d file(s)\n", len(rows))
 	return nil
 }
 

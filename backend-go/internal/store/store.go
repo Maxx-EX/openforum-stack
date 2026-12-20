@@ -140,7 +140,17 @@ func (s *Store) Migrate() error {
 		return nil
 	}
 	log.Info().Str("driver", s.Driver).Msg("running schema migration")
-	return s.DB.AutoMigrate(model.AllModels()...)
+	if err := s.DB.AutoMigrate(model.AllModels()...); err != nil {
+		return err
+	}
+	res, err := s.RunMigrations(context.Background())
+	if err != nil {
+		return err
+	}
+	if len(res.Applied) > 0 {
+		log.Info().Int("applied", len(res.Applied)).Msg("sql migrations applied")
+	}
+	return nil
 }
 
 // Close releases resources.

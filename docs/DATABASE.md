@@ -2,10 +2,15 @@
 
 ## 表结构来源
 
-Schema 的唯一来源是 `backend-go/internal/model` 里的 GORM 结构体，启动时由
-`store.Migrate()` 通过 AutoMigrate 应用。`backend-go/migrations/` 预留给需要
-手工 SQL 的 PostgreSQL 加固（扩展、部分索引、RLS、触发器），在托管环境里按
-版本号顺序执行。
+Schema 有两层：
+
+1. `backend-go/internal/model` 的 GORM 结构体，启动时 AutoMigrate 建表加列。
+2. `backend-go/migrations/*.sql`，编译时嵌入二进制，启动时或 `openforum migrate`
+   按文件名顺序执行，覆盖 AutoMigrate 做不到的部分：扩展、生成列、部分索引、
+   只追加审计触发器。
+
+执行记录在 `schema_migrations(version, checksum, applied_at, duration)`，
+已发布文件被改动会直接报错（迁移不可变），因此回滚请用备份而不是改旧文件。
 
 ## 主要表
 
