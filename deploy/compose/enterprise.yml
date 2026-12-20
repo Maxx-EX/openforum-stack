@@ -1,0 +1,26 @@
+# OpenForum — enterprise overlay. Combine with base.yml:
+#   docker compose -f base.yml -f enterprise.yml --profile enterprise up -d
+services:
+  api:
+    environment:
+      OF_APP_EDITION: enterprise
+      OF_MODULES_ENABLED: ""
+      OF_VIDEO_ENABLED: "true"
+      OF_STORAGE_DRIVER: s3
+      OF_S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+      OF_S3_BUCKET: ${S3_BUCKET:-openforum}
+      OF_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-openforum}
+      OF_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+    deploy:
+      resources:
+        limits:
+          cpus: "12.0"
+          memory: 24576M
+    healthcheck:
+      start_period: 60s
+  ai:
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 6144M

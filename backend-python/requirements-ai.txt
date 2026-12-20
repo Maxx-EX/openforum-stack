@@ -1,0 +1,7 @@
+# Optional heavy extras: real sentence embeddings and a toxicity classifier.
+# Install with: pip install -r requirements.txt -r requirements-ai.txt
+transformers==4.42.3
+sentence-transformers==3.0.1
+torch==2.3.1
+faiss-cpu==1.8.0
+numpy==1.26.4

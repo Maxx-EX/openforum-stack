@@ -1,0 +1,9 @@
+{
+  "name": "my-plugin",
+  "version": "0.1.0",
+  "description": "What this plugin does in one line.",
+  "entry": "https://plugin.example.com/hooks/openforum",
+  "permissions": ["post.read"],
+  "events": ["post.created"],
+  "timeout_ms": 3000
+}

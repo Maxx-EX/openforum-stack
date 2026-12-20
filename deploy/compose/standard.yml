@@ -1,0 +1,14 @@
+# OpenForum — standard overlay. Combine with base.yml:
+#   docker compose -f base.yml -f standard.yml --profile standard up -d
+services:
+  api:
+    environment:
+      OF_APP_EDITION: standard
+      OF_MODULES_ENABLED: auth,verification,oauth,profile,follow,forum,comments,groups,channels,search,notifications,points,admin,system,pwa
+      OF_VIDEO_ENABLED: "false"
+      OF_AI_BASE_URL: ""
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1536M

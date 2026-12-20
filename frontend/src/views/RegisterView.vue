@@ -1,0 +1,127 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import { errorMessage } from '@/api/http'
+import { useUiStore } from '@/stores/ui'
+
+const router = useRouter()
+const auth = useAuthStore()
+const ui = useUiStore()
+
+const username = ref('')
+const email = ref('')
+const password = ref('')
+const confirm = ref('')
+const agree = ref(false)
+const error = ref('')
+
+const strength = computed(() => {
+  const v = password.value
+  let score = 0
+  if (v.length >= 8) score++
+  if (/[a-z]/.test(v) && /[A-Z]/.test(v)) score++
+  if (/\d/.test(v)) score++
+  if (/[^\w\s]/.test(v)) score++
+  return score
+})
+const strengthLabel = computed(() => ['太短', '偏弱', '一般', '不错', '很强'][strength.value])
+
+async function submit() {
+  error.value = ''
+  if (password.value !== confirm.value) {
+    error.value = '两次输入的密码不一致'
+    return
+  }
+  if (!agree.value) {
+    error.value = '请先同意社区规范'
+    return
+  }
+  try {
+    await auth.register({ username: username.value.trim(), email: email.value.trim(), password: password.value, agree_terms: true })
+    ui.toast('注册成功，欢迎加入', 'success')
+    router.replace('/')
+  } catch (e) {
+    error.value = errorMessage(e)
+  }
+}
+</script>
+
+<template>
+  <div class="auth">
+    <section class="auth__art">
+      <router-link to="/" class="brand"><span class="brand__mark">OF</span> OpenForum</router-link>
+      <div class="auth__pitch">
+        <h1>加入一场慢一点的讨论。</h1>
+        <p class="muted">没有算法投喂，没有原生产品绑架。发帖、回复、订阅你关心的频道。</p>
+      </div>
+      <p class="faint" style="font-size: 12px">© OpenForum</p>
+    </section>
+
+    <section class="auth__panel">
+      <div class="auth__card">
+        <h2>创建账号</h2>
+        <form @submit.prevent="submit">
+          <div class="field">
+            <label for="u">用户名</label>
+            <input id="u" v-model="username" class="input" autocomplete="username" placeholder="3-32 位字母、数字或下划线" required />
+          </div>
+          <div class="field">
+            <label for="e">邮箱</label>
+            <input id="e" v-model="email" type="email" class="input" autocomplete="email" placeholder="you@example.com" required />
+          </div>
+          <div class="field">
+            <label for="p">密码</label>
+            <input id="p" v-model="password" type="password" class="input" autocomplete="new-password" placeholder="至少 8 位，包含字母与数字" required />
+            <div class="meter"><i :style="{ width: `${strength * 25}%` }" /><span class="faint">{{ strengthLabel }}</span></div>
+          </div>
+          <div class="field">
+            <label for="c">确认密码</label>
+            <input id="c" v-model="confirm" type="password" class="input" autocomplete="new-password" required />
+          </div>
+          <label class="agree">
+            <input v-model="agree" type="checkbox" />
+            <span>我已阅读并同意社区规范与隐私政策</span>
+          </label>
+          <p v-if="error" class="err">{{ error }}</p>
+          <button class="btn btn--primary auth__submit" :disabled="auth.loading">
+            {{ auth.loading ? '创建中…' : '注册' }}
+          </button>
+        </form>
+        <p class="muted auth__alt">已有账号？<router-link to="/login" class="link">去登录</router-link></p>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.auth { min-height: 100vh; display: grid; grid-template-columns: 1.05fr 1fr; }
+.auth__art {
+  display: flex; flex-direction: column; justify-content: space-between; padding: 32px;
+  background:
+    radial-gradient(700px 380px at 25% 15%, rgba(125, 211, 252, 0.14), transparent 60%),
+    radial-gradient(600px 360px at 75% 85%, rgba(110, 231, 183, 0.14), transparent 60%),
+    var(--bg-elev);
+  border-right: 1px solid var(--line);
+}
+.brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 750; }
+.brand__mark { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; font-size: 12px; color: var(--accent-ink); background: linear-gradient(140deg, var(--accent), var(--accent-2)); }
+.auth__pitch h1 { font-size: 30px; max-width: 400px; letter-spacing: -0.02em; }
+.auth__panel { display: grid; place-items: center; padding: 32px 20px; }
+.auth__card { width: 100%; max-width: 400px; }
+.auth__card h2 { font-size: 24px; }
+.meter { display: flex; align-items: center; gap: 8px; margin-top: 4px; height: 14px; position: relative; }
+.meter::before { content: ''; position: absolute; left: 0; right: 46px; height: 4px; border-radius: 4px; background: var(--bg-soft); }
+.meter i { position: relative; height: 4px; max-width: calc(100% - 46px); border-radius: 4px; background: linear-gradient(90deg, var(--danger), var(--accent)); transition: width 0.2s ease; }
+.meter span { margin-left: auto; font-size: 11.5px; }
+.agree { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--text-soft); margin: 4px 0 14px; }
+.auth__submit { width: 100%; height: 44px; }
+.auth__alt { text-align: center; margin-top: 18px; font-size: 13.5px; }
+.link { color: var(--accent); font-weight: 600; }
+.err { color: var(--danger); font-size: 13px; margin: 0 0 10px; }
+@media (max-width: 900px) {
+  .auth { grid-template-columns: 1fr; }
+  .auth__art { display: none; }
+  .auth__panel { min-height: 100vh; padding: 24px 18px; align-content: center; }
+}
+</style>

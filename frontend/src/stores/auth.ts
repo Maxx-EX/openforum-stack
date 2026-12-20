@@ -1,0 +1,74 @@
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+import { authApi, type AuthResult, type PublicUser } from '@/api'
+import { tokenStore } from '@/api/http'
+
+export const useAuthStore = defineStore('auth', () => {
+  const user = ref<PublicUser | null>(null)
+  const loading = ref(false)
+  const ready = ref(false)
+
+  const isAuthed = computed(() => Boolean(tokenStore.access()))
+  const isStaff = computed(() => {
+    const role = user.value?.role || ''
+    return ['moderator', 'verifier', 'support', 'admin'].includes(role)
+  })
+  const isAdmin = computed(() => user.value?.role === 'admin')
+
+  function apply(result: AuthResult) {
+    tokenStore.set(result.access_token, result.refresh_token)
+    user.value = result.user
+    ready.value = true
+  }
+
+  async function login(identifier: string, password: string, totp = '') {
+    loading.value = true
+    try {
+      apply(await authApi.login(identifier, password, totp))
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function register(payload: { username: string; email: string; password: string; agree_terms: boolean }) {
+    loading.value = true
+    try {
+      apply(await authApi.register(payload))
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function bootstrap() {
+    if (ready.value) return
+    if (!tokenStore.access()) {
+      ready.value = true
+      return
+    }
+    try {
+      user.value = await authApi.me()
+    } catch {
+      tokenStore.clear()
+      user.value = null
+    } finally {
+      ready.value = true
+    }
+  }
+
+  async function logout() {
+    try {
+      await authApi.logout()
+    } catch {
+      /* the local session is cleared regardless */
+    }
+    tokenStore.clear()
+    user.value = null
+  }
+
+  function reset() {
+    tokenStore.clear()
+    user.value = null
+  }
+
+  return { user, loading, ready, isAuthed, isStaff, isAdmin, login, register, bootstrap, logout, reset }
+})

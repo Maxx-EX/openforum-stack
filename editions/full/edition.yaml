@@ -1,0 +1,29 @@
+# OpenForum edition manifest — Full
+apiVersion: openforum.io/v1
+kind: Edition
+metadata:
+  name: full
+  displayName: Full
+  description: Every module, including the marketplace and revenue features.
+  minVersion: 1.0.0
+spec:
+  resources:
+    cpu: 8
+    memory: 16384
+    disk: 200
+  services:
+    - postgres
+    - redis
+    - minio
+    - ai
+  modules:
+    enabled: "*"
+  features:
+    video: true
+    ai: true
+    websocket: true
+    s3: true
+    marketplace: true
+  profiles:
+    compose:
+      - full

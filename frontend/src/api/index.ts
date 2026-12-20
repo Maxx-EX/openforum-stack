@@ -1,0 +1,275 @@
+import { api, type PageMeta } from './http'
+
+export interface PublicUser {
+  id: number
+  public_id: string
+  username: string
+  nickname: string
+  avatar_url: string
+  signature: string
+  email?: string
+  status?: string
+  verified_type?: string
+  badge_text?: string
+  created_at?: string
+  permissions?: string[]
+  bio?: string
+  role?: string
+  level?: number
+  points?: number
+  follower_count?: number
+  following_count?: number
+  post_count?: number
+  badges?: string[]
+  is_following?: boolean
+  is_self?: boolean
+}
+
+export interface Post {
+  id: number
+  public_id: string
+  author_id: number
+  category_id: number
+  channel_id?: number
+  title: string
+  summary: string
+  content_html?: string
+  cover_url?: string
+  status: string
+  pinned?: boolean
+  featured?: boolean
+  allow_comment?: boolean
+  nsfw?: boolean
+  like_count: number
+  comment_count: number
+  view_count: number
+  fav_count?: number
+  tags?: string
+  tag_list?: string[]
+  category_slug?: string
+  category_name?: string
+  published_at?: string | null
+  created_at: string
+  liked?: boolean
+  favorited?: boolean
+  can_edit?: boolean
+  author_name?: string
+  author_avatar?: string
+}
+
+export interface Comment {
+  id: number
+  post_id: number
+  author_id: number
+  parent_id: number
+  root_id?: number
+  content: string
+  like_count: number
+  status: string
+  pinned?: boolean
+  created_at: string
+  author_name?: string
+  author_avatar?: string
+  liked?: boolean
+  can_delete?: boolean
+  replies?: Comment[]
+}
+
+export interface Paged<T> {
+  items: T[]
+  page: PageMeta
+}
+
+export interface Category {
+  id: number
+  slug: string
+  name: string
+  description: string
+  post_count?: number
+}
+
+export interface Channel {
+  id: number
+  slug: string
+  name: string
+  description: string
+  avatar_url?: string
+  cover_url?: string
+  announcement?: string
+  rules?: string
+  visibility: string
+  price_cents: number
+  currency: string
+  subscriber_count: number
+  category?: string
+}
+
+export interface NotificationItem {
+  id: number
+  type: string
+  title: string
+  body: string
+  target_type?: string
+  target_id?: number
+  read_at?: string | null
+  created_at: string
+  actor_name?: string
+}
+
+export interface Conversation {
+  id: number
+  type: string
+  title: string
+  avatar_url?: string
+  member_count?: number
+  last_message?: Message
+  unread: number
+  peer?: PublicUser
+}
+
+export interface Message {
+  id: number
+  conversation_id: number
+  sender_id: number
+  type: string
+  body: string
+  created_at: string
+  sender_name?: string
+  sender_avatar?: string
+  mine?: boolean
+  client_msg_id?: string
+}
+
+export interface Video {
+  id: number
+  public_id: string
+  title: string
+  description: string
+  duration: number
+  cover_url: string
+  play_url?: string
+  play_count: number
+  like_count: number
+  status: string
+  author_name?: string
+  author_avatar?: string
+  created_at: string
+}
+
+export interface AuthResult {
+  access_token: string
+  refresh_token: string
+  token_type: string
+  expires_in: number
+  user: PublicUser
+}
+
+export const authApi = {
+  login: (identifier: string, password: string, totp = '') =>
+    api.post<AuthResult>('/auth/login', { identifier, password, totp_code: totp, device_id: localStorage.getItem('of.device') || '' }),
+  register: (payload: { username: string; email: string; password: string; agree_terms: boolean }) =>
+    api.post<AuthResult>('/auth/register', payload),
+  logout: () => api.post<{ logged_out: boolean }>('/auth/logout'),
+  me: () => api.get<PublicUser>('/me'),
+  updateProfile: (payload: Record<string, unknown>) => api.patch('/me/profile', payload),
+  sessions: () => api.get<Array<Record<string, unknown>>>('/auth/sessions'),
+  changePassword: (old_password: string, new_password: string) =>
+    api.post('/auth/password', { old_password, new_password }),
+};
+
+export const contentApi = {
+  categories: () => api.get<Category[]>('/categories'),
+  posts: (params: Record<string, unknown>) => api.get<Paged<Post>>('/posts', params),
+  post: (id: string | number) => api.get<Post>(`/posts/${id}`),
+  createPost: (payload: Record<string, unknown>) => api.post<Post>('/posts', payload),
+  updatePost: (id: number, payload: Record<string, unknown>) => api.patch<Post>(`/posts/${id}`, payload),
+  deletePost: (id: number, reason = '') => api.del(`/posts/${id}`, { reason }),
+  likePost: (id: number) => api.post<{ liked: boolean; like_count: number }>(`/posts/${id}/like`),
+  favoritePost: (id: number) => api.post<{ favorited: boolean }>(`/posts/${id}/favorite`),
+  comments: (id: number, params: Record<string, unknown>) => api.get<Paged<Comment>>(`/posts/${id}/comments`, params),
+  comment: (id: number, content: string, parent_id = 0) => api.post<Comment>(`/posts/${id}/comments`, { content, parent_id }),
+  deleteComment: (id: number) => api.del(`/comments/${id}`),
+  likeComment: (id: number) => api.post<{ liked: boolean; like_count: number }>(`/comments/${id}/like`),
+  feed: (params: Record<string, unknown>) => api.get<Paged<Post>>('/feed', params),
+  trendingTags: () => api.get<Array<{ id: number; name: string; post_count: number }>>('/tags/trending'),
+  search: (q: string, kind = 'all') => api.get<Record<string, unknown>>('/search', { q, kind }),
+  suggest: (q: string) => api.get<string[]>('/search/suggest', { q }),
+}
+
+export const userApi = {
+  profile: (id: string | number) => api.get<PublicUser & Record<string, unknown>>(`/users/${id}`),
+  follow: (id: number) => api.post<{ following: boolean; pending?: boolean }>(`/users/${id}/follow`),
+  unfollow: (id: number) => api.del(`/users/${id}/follow`),
+  followers: (id: number) => api.get<Paged<PublicUser>>(`/users/${id}/followers`),
+  following: (id: number) => api.get<Paged<PublicUser>>(`/users/${id}/following`),
+  block: (id: number) => api.post(`/users/${id}/block`),
+  unblock: (id: number) => api.del(`/users/${id}/block`),
+  suggested: () => api.get<PublicUser[]>('/users/suggested'),
+}
+
+export const notificationApi = {
+  list: (params: Record<string, unknown>) => api.get<{ items: NotificationItem[]; page: PageMeta; unread: number }>('/notifications', params),
+  count: () => api.get<{ count: number }>('/notifications/count'),
+  read: (ids: number[], all = false) => api.post('/notifications/read', { ids, all }),
+  prefs: () => api.get<Record<string, boolean>>('/notifications/prefs'),
+  savePrefs: (prefs: Record<string, boolean>) => api.put('/notifications/prefs', prefs),
+}
+
+export const chatApi = {
+  conversations: () => api.get<Conversation[]>('/conversations'),
+  openDirect: (peer_id: number) => api.post<Conversation>('/conversations/direct', { peer_id }),
+  createGroup: (title: string, member_ids: number[]) => api.post<Conversation>('/conversations/group', { title, member_ids }),
+  messages: (id: number, before = 0, limit = 30) => api.get<{ items: Message[]; has_more: boolean }>(`/conversations/${id}/messages`, { before, limit }),
+  send: (id: number, body: string, client_msg_id: string) => api.post<Message>(`/conversations/${id}/messages`, { body, client_msg_id }),
+  read: (id: number, last_id: number) => api.post(`/conversations/${id}/read`, { last_id }),
+}
+
+export const videoApi = {
+  list: (params: Record<string, unknown> = {}) => api.get<Paged<Video>>('/videos', params),
+  detail: (id: number) => api.get<Video & { hls_url?: string; play_url: string }>(`/videos/${id}`),
+  initUpload: (filename: string, mime: string, total_size: number) =>
+    api.post<{ upload_id: string; chunk_size: number; total_parts: number; received_parts: number[] }>('/videos/upload', { filename, mime, total_size }),
+  uploadPart: async (uploadId: string, part: number, chunk: Blob) => {
+    const res = await fetch(`/api/v1/videos/upload/${uploadId}/parts?part=${part}`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${localStorage.getItem('of.access') || ''}` },
+      body: chunk,
+    })
+    return res.json()
+  },
+  complete: (uploadId: string, title: string, description: string, publish = true) =>
+    api.post<Video>(`/videos/upload/${uploadId}/complete`, { title, description, publish }),
+  like: (id: number) => api.post<{ liked: boolean; like_count: number }>(`/videos/${id}/like`),
+  publish: (id: number) => api.post(`/videos/${id}/publish`),
+}
+
+export const channelApi = {
+  list: (params: Record<string, unknown> = {}) => api.get<Paged<{ channel: Channel; subscribed: boolean }>>('/channels', params),
+  detail: (slug: string) => api.get<{ channel: Channel; owner?: PublicUser; subscribed: boolean }>(`/channels/${slug}`),
+  subscribe: (id: number) => api.post<Record<string, unknown>>(`/channels/${id}/subscribe`),
+  unsubscribe: (id: number) => api.del(`/channels/${id}/subscribe`),
+}
+
+export const pointsApi = {
+  overview: () => api.get<Record<string, unknown>>('/points'),
+  checkin: () => api.post<{ reward: number; streak: number }>('/points/checkin'),
+  tasks: () => api.get<Array<{ task: { code: string; title: string; description: string; reward: number; target: number }; progress: number; claimed: boolean; done: boolean }>>('/tasks'),
+  claim: (code: string) => api.post<{ points: number }>(`/tasks/${code}/claim`),
+  badges: () => api.get<{ catalogue: Array<Record<string, unknown>>; mine: Array<Record<string, unknown>> }>('/badges'),
+  leaderboard: () => api.get<PublicUser[]>('/points/leaderboard'),
+}
+
+export const pushApi = {
+  key: () => api.get<{ enabled: boolean; public_key: string }>('/push/key'),
+  subscribe: (subscription: PushSubscriptionJSON) => api.post('/push/subscribe', { subscription }),
+  unsubscribe: (endpoint: string) => api.del('/push/subscribe', { endpoint }),
+}
+
+export const systemApi = {
+  settings: () => api.get<Record<string, string>>('/settings'),
+  modules: () => api.get<{ edition: string; modules: Record<string, boolean> }>('/modules'),
+  health: () => api.get<Record<string, unknown>>('/healthz'),
+  installStatus: () => api.get<Record<string, unknown>>('/install/status'),
+  install: (payload: Record<string, unknown>) => api.post<Record<string, unknown>>('/install', payload),
+  plans: () => api.get<Array<Record<string, unknown>>>('/plans'),
+}

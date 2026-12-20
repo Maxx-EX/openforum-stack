@@ -1,0 +1,9 @@
+{
+  "name": "digest-bot",
+  "version": "1.0.0",
+  "description": "Collects new posts and pushes a daily digest notification.",
+  "entry": "http://127.0.0.1:9100/hooks/openforum",
+  "permissions": ["post.read", "notification.send"],
+  "events": ["post.created"],
+  "timeout_ms": 3000
+}

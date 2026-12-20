@@ -1,0 +1,26 @@
+# 依赖
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 构建产物
+bin/
+frontend/dist/
+*.log
+
+# 运行时数据
+.run/
+backend-go/data-*/
+backend-go/data/
+uploads/
+*.db
+*.db-shm
+*.db-wal
+
+# 本地环境
+.env
+.env.local
+config.yaml
+.DS_Store

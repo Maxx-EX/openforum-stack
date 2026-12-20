@@ -1,0 +1,24 @@
+# OpenForum — pro overlay. Combine with base.yml:
+#   docker compose -f base.yml -f pro.yml --profile pro up -d
+services:
+  api:
+    environment:
+      OF_APP_EDITION: pro
+      OF_MODULES_ENABLED: auth,verification,oauth,profile,follow,forum,comments,groups,channels,video,ai_moderation,recommendation,search,certification,notifications,points,membership,admin,system,pwa
+      OF_VIDEO_ENABLED: "true"
+      OF_STORAGE_DRIVER: s3
+      OF_S3_ENDPOINT: http://minio:9000
+      OF_S3_BUCKET: openforum
+      OF_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-openforum}
+      OF_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 6144M
+  ai:
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2048M

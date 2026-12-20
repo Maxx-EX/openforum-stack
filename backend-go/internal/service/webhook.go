@@ -1,0 +1,181 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/openforum/openforum/backend-go/internal/model"
+	"github.com/openforum/openforum/backend-go/internal/security"
+)
+
+// WebhookEvents is the catalogue of subscribable events.
+var WebhookEvents = []string{
+	"user.registered", "user.followed", "post.published", "post.removed",
+	"video.published", "comment.created", "order.created", "order.paid",
+	"certification.approved", "certification.rejected",
+}
+
+var webhookClient = &http.Client{Timeout: 10 * time.Second}
+
+// publishEvent fans an event out to subscribed webhooks asynchronously.
+func (s *Service) publishEvent(ctx context.Context, event string, payload map[string]interface{}) {
+	if len(payload) == 0 {
+		payload = map[string]interface{}{}
+	}
+	payload["event"] = event
+	payload["occurred_at"] = Now().Format(time.RFC3339)
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+
+	var hooks []model.Webhook
+	if err := s.DB.WithContext(ctx).Where("active = ?", true).Find(&hooks).Error; err != nil {
+		return
+	}
+	for _, h := range hooks {
+		if !eventMatches(h.Events, event) {
+			continue
+		}
+		delivery := model.WebhookDelivery{
+			WebhookID: h.ID, Event: event, Payload: string(body), Status: "pending",
+			IdempotencyKey: uuid.NewString(),
+		}
+		if err := s.DB.WithContext(ctx).Create(&delivery).Error; err != nil {
+			continue
+		}
+		go s.deliverWebhook(h, delivery, body)
+	}
+}
+
+func eventMatches(subscription, event string) bool {
+	for _, e := range strings.Split(subscription, ",") {
+		e = strings.TrimSpace(e)
+		if e == "*" || e == event || (strings.HasSuffix(e, ".*") && strings.HasPrefix(event, strings.TrimSuffix(e, "*"))) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) deliverWebhook(h model.Webhook, d model.WebhookDelivery, body []byte) {
+	if err := security.ValidateOutboundURL(h.URL); err != nil {
+		s.finishDelivery(d.ID, "failed", 1, "blocked url: "+err.Error())
+		return
+	}
+	mac := hmac.New(sha256.New, []byte(h.Secret))
+	mac.Write(body)
+	signature := hex.EncodeToString(mac.Sum(nil))
+
+	var lastErr string
+	for attempt := 1; attempt <= 3; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.URL, bytes.NewReader(body))
+		if err != nil {
+			cancel()
+			s.finishDelivery(d.ID, "failed", attempt, err.Error())
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-OpenForum-Event", d.Event)
+		req.Header.Set("X-OpenForum-Delivery", fmt.Sprint(d.ID))
+		req.Header.Set("X-OpenForum-Signature", "sha256="+signature)
+		resp, err := webhookClient.Do(req)
+		if err == nil {
+			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+			resp.Body.Close()
+			cancel()
+			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				s.finishDelivery(d.ID, "success", attempt, "")
+				return
+			}
+			lastErr = fmt.Sprintf("status %d: %s", resp.StatusCode, truncate(string(raw), 200))
+		} else {
+			cancel()
+			lastErr = err.Error()
+		}
+		time.Sleep(time.Duration(attempt*attempt) * time.Second)
+	}
+	s.finishDelivery(d.ID, "failed", 3, lastErr)
+	s.DB.Model(&model.Webhook{}).Where("id = ?", h.ID).UpdateColumn("fail_count", h.FailCount+1)
+}
+
+func (s *Service) finishDelivery(id uint64, status string, attempts int, errMsg string) {
+	now := Now()
+	s.DB.Model(&model.WebhookDelivery{}).Where("id = ?", id).Updates(map[string]interface{}{
+		"status": status, "attempts": attempts, "last_error": truncate(errMsg, 500), "delivered_at": now,
+	})
+}
+
+// CreateWebhook registers a subscription after validating the destination.
+func (s *Service) CreateWebhook(ctx context.Context, ownerID uint64, url, events string) (*model.Webhook, error) {
+	if err := security.ValidateOutboundURL(url); err != nil {
+		return nil, Invalid("webhook url is not allowed")
+	}
+	for _, e := range strings.Split(events, ",") {
+		e = strings.TrimSpace(e)
+		if e == "" {
+			continue
+		}
+		if e != "*" && !contains(WebhookEvents, e) {
+			return nil, Invalid("unknown webhook event %q", e)
+		}
+	}
+	h := model.Webhook{OwnerID: ownerID, URL: url, Secret: RandomKey(24), Events: events, Active: true}
+	if err := s.DB.WithContext(ctx).Create(&h).Error; err != nil {
+		return nil, err
+	}
+	s.Audit(ctx, AuditEvent{ActorID: ownerID, Action: "webhook.create", TargetType: "webhook", TargetID: h.ID, Detail: url})
+	return &h, nil
+}
+
+// ListWebhooks returns a caller's webhooks (secret redacted in the handler).
+func (s *Service) ListWebhooks(ctx context.Context, ownerID uint64) ([]model.Webhook, error) {
+	var rows []model.Webhook
+	err := s.DB.WithContext(ctx).Where("owner_id = ?", ownerID).Order("id DESC").Find(&rows).Error
+	return rows, err
+}
+
+// DeleteWebhook removes a subscription.
+func (s *Service) DeleteWebhook(ctx context.Context, ownerID, id uint64) error {
+	res := s.DB.WithContext(ctx).Where("id = ? AND owner_id = ?", id, ownerID).Delete(&model.Webhook{})
+	if res.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	s.Audit(ctx, AuditEvent{ActorID: ownerID, Action: "webhook.delete", TargetType: "webhook", TargetID: id})
+	return nil
+}
+
+// WebhookDeliveries lists the recent attempts for one hook.
+func (s *Service) WebhookDeliveries(ctx context.Context, ownerID, id uint64, limit int) ([]model.WebhookDelivery, error) {
+	var h model.Webhook
+	if err := s.DB.WithContext(ctx).Where("id = ? AND owner_id = ?", id, ownerID).Take(&h).Error; err != nil {
+		return nil, ErrNotFound
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	var rows []model.WebhookDelivery
+	err := s.DB.WithContext(ctx).Where("webhook_id = ?", id).Order("id DESC").Limit(limit).Find(&rows).Error
+	return rows, err
+}
+
+func contains(list []string, v string) bool {
+	for _, s := range list {
+		if s == v {
+			return true
+		}
+	}
+	return false
+}

@@ -1,0 +1,71 @@
+# OpenForum
+
+开源自建社区平台：论坛、频道、视频、私信、会员与运营后台，一个二进制 + 一个浏览器前端。
+**没有原生 App**——手机、平板、桌面统一通过响应式 Web / PWA 访问。
+
+```
+Go 1.23 + Gin + GORM   ──  REST / WebSocket / HLS  ──┐
+Python 3.12 + FastAPI  ──  审核、摘要、推荐、搜索  ──┼──  PostgreSQL / Redis / MinIO
+Vue 3 + TypeScript     ──  SPA + PWA (manifest/SW) ──┘
+```
+
+## 特性
+
+- **内容**：分类、帖子、草稿、定时发布、置顶/精华、标签、评论楼中楼、点赞收藏。
+- **社区**：关注、关注请求、黑名单、频道（含付费频道）、创作者认证。
+- **实时**：WebSocket 私信/群聊，已读回执、输入中、乐观消息对账。
+- **视频**：三段式断点续传、ffmpeg 转码、多码率 HLS、失败重试。
+- **运营**：积分签到任务徽章、会员套餐与订单、举报审核、敏感词、审计哈希链。
+- **AI**：机器审核（可降级为敏感词）、自动摘要与标签、相似推荐、语义搜索。
+- **交付**：6 个版本清单（lite → enterprise）、一键安装/升级/备份/恢复/回滚、Docker Compose、离线安装。
+- **PWA**：可安装、离线壳、Web Push（浏览器推送，不是原生推送）。
+
+## 快速开始
+
+```bash
+# 本地跑起来（SQLite + 内存缓存，无需 Docker）
+deploy/dev/run-dev.sh --with-ui
+# → http://localhost:8080  安装向导 /install
+
+# 生产
+sudo bash installer/install.sh --edition pro --domain forum.example.com
+```
+
+## 目录
+
+| 路径 | 内容 |
+|---|---|
+| `backend-go/` | API、WebSocket、CLI、转码、后台任务 |
+| `backend-python/` | AI 服务（审核/摘要/推荐/搜索） |
+| `frontend/` | Vue 3 SPA + PWA（`dist` 可由 Go 直接托管） |
+| `editions/` | 六个版本清单 |
+| `deploy/` | Compose、nginx、环境变量样例、本地开发脚本 |
+| `installer/` | 安装、升级、备份、恢复、回滚脚本 |
+| `docs/` | 架构、API、数据库、部署、安全等全部文档 |
+| `tests/` | 端到端冒烟脚本 |
+| `plugin-sdk/` | 插件示例（服务端扩展） |
+
+## 文档
+
+架构 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
+安装 [docs/INSTALL.md](docs/INSTALL.md) ·
+API [docs/API.md](docs/API.md) ·
+部署 [docs/DEPLOY.md](docs/DEPLOY.md) ·
+版本 [docs/EDITIONS.md](docs/EDITIONS.md) ·
+模块 [docs/MODULES.md](docs/MODULES.md) ·
+安全 [docs/SECURITY.md](docs/SECURITY.md) ·
+备份 [docs/BACKUP.md](docs/BACKUP.md) ·
+排障 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)
+
+## 开发
+
+```bash
+make dev        # 起 API + AI + 前端 dev server
+make test       # Go 测试 + Python pytest
+make lint       # go vet + vue-tsc
+make build      # 前端构建 + Go 二进制
+```
+
+## 许可
+
+AGPL-3.0。商用与二次分发需保留版权与来源声明。

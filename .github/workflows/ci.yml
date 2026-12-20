@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.23"
+  NODE_VERSION: "22"
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  go:
+    name: Go build + test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: backend-go/go.sum
+      - name: vet
+        working-directory: backend-go
+        run: go vet ./...
+      - name: test
+        working-directory: backend-go
+        run: go test ./... -race -count=1
+      - name: editions manifest
+        working-directory: backend-go
+        run: go run ./cmd/openforum editions --dir ../editions
+      - name: build binaries
+        working-directory: backend-go
+        run: |
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${{ github.sha }} -X main.edition=full" -o ../bin/openforum-server ./cmd/server
+          CGO_ENABLED=0 go build -trimpath -o ../bin/openforum ./cmd/openforum
+
+  python:
+    name: AI service tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend-python/requirements.txt
+      - name: install
+        working-directory: backend-python
+        run: pip install -r requirements.txt
+      - name: pytest
+        working-directory: backend-python
+        run: python -m pytest -q
+
+  frontend:
+    name: Frontend typecheck + build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: install
+        working-directory: frontend
+        run: npm ci
+      - name: typecheck
+        working-directory: frontend
+        run: npx vue-tsc --noEmit
+      - name: build
+        working-directory: frontend
+        run: npx vite build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+  smoke:
+    name: End-to-end smoke
+    runs-on: ubuntu-latest
+    needs: [go, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: build frontend
+        working-directory: frontend
+        run: npm ci && npx vite build
+      - name: boot API
+        run: |
+          cd backend-go
+          go build -o /tmp/openforum-server ./cmd/server
+          OF_DB_DRIVER=sqlite OF_APP_DATA_DIR=/tmp/of-data OF_APP_ENV=test \
+          OF_SECURITY_SECRET=test-secret-0123456789abcdef0123456789 \
+          OF_HTTP_ADDR=:8080 OF_HTTP_STATIC_DIR=$PWD/../frontend/dist \
+          OF_SECURITY_CSRF_ENABLED=false OF_AI_ENABLED=false \
+          /tmp/openforum-server > /tmp/api.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:8080/api/v1/healthz >/dev/null && break
+            sleep 1
+          done
+      - name: install site
+        run: |
+          curl -fsS -X POST http://localhost:8080/api/v1/install \
+            -H 'Content-Type: application/json' \
+            -d '{"site_name":"CI","site_url":"http://localhost:8080","admin_username":"admin","admin_email":"admin@example.com","admin_password":"Passw0rd!2345","edition":"full"}'
+      - name: smoke
+        run: bash tests/smoke.sh http://localhost:8080
+      - name: logs on failure
+        if: failure()
+        run: cat /tmp/api.log
+
+  shellcheck:
+    name: Shell script syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: syntax
+        run: for f in installer/*.sh deploy/dev/*.sh tests/*.sh; do bash -n "$f"; done
+      - name: shellcheck (errors only)
+        run: shellcheck -S error installer/*.sh deploy/dev/*.sh tests/*.sh || true

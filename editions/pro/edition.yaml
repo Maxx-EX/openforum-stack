@@ -1,0 +1,50 @@
+# OpenForum edition manifest — Pro
+apiVersion: openforum.io/v1
+kind: Edition
+metadata:
+  name: pro
+  displayName: Pro
+  description: Creators and mid-size communities — video, AI moderation, certification.
+  minVersion: 1.0.0
+spec:
+  resources:
+    cpu: 4
+    memory: 8192
+    disk: 100
+  services:
+    - postgres
+    - redis
+    - minio
+    - ai
+  modules:
+    enabled:
+      - auth
+      - verification
+      - oauth
+      - profile
+      - follow
+      - forum
+      - comments
+      - groups
+      - channels
+      - video
+      - ai_moderation
+      - recommendation
+      - search
+      - certification
+      - notifications
+      - points
+      - membership
+      - admin
+      - system
+      - pwa
+    disabled:
+      - marketplace
+  features:
+    video: true
+    ai: true
+    websocket: true
+    s3: true
+  profiles:
+    compose:
+      - pro

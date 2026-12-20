@@ -1,0 +1,36 @@
+{
+  "name": "openforum-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "build:only": "vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "2.3.1",
+    "@tiptap/extension-image": "2.4.0",
+    "@tiptap/extension-link": "2.4.0",
+    "@tiptap/extension-placeholder": "2.4.0",
+    "@tiptap/starter-kit": "2.4.0",
+    "@tiptap/vue-3": "2.4.0",
+    "axios": "1.7.2",
+    "dayjs": "1.11.11",
+    "element-plus": "2.7.6",
+    "hls.js": "1.5.13",
+    "pinia": "2.1.7",
+    "video.js": "8.10.0",
+    "vue": "3.4.31",
+    "vue-router": "4.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "20.14.9",
+    "@vitejs/plugin-vue": "5.0.5",
+    "typescript": "5.5.2",
+    "vite": "5.3.1",
+    "vue-tsc": "2.0.26"
+  }
+}

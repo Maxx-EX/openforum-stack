@@ -1,0 +1,301 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import UserAvatar from '@/components/UserAvatar.vue'
+import { authApi, notificationApi, systemApi } from '@/api'
+import { api, errorMessage } from '@/api/http'
+import { useAuthStore } from '@/stores/auth'
+import { useNotificationStore } from '@/stores/notifications'
+import { useUiStore } from '@/stores/ui'
+import { formatDate } from '@/utils/time'
+
+const auth = useAuthStore()
+const ui = useUiStore()
+const notifications = useNotificationStore()
+const router = useRouter()
+
+const tab = ref<'profile' | 'account' | 'notifications' | 'sessions' | 'appearance'>('profile')
+const saving = ref(false)
+const sessions = ref<Array<Record<string, any>>>([])
+const prefs = ref<Record<string, boolean>>({})
+const passwords = reactive({ old_password: '', new_password: '', confirm: '' })
+const sessionsBusy = ref(false)
+
+const form = reactive({
+  nickname: '',
+  signature: '',
+  bio: '',
+  region: '',
+  avatar_url: '',
+  background_url: '',
+  tags: '',
+  links: '',
+  privacy_private: false,
+})
+
+const profile = computed(() => auth.user)
+
+async function loadProfile() {
+  if (!auth.user) return
+  try {
+    const me: any = await api.get(`/users/${auth.user.username}`)
+    form.nickname = me.nickname || ''
+    form.signature = me.signature || ''
+    form.bio = me.bio || ''
+    form.region = me.region || ''
+    form.avatar_url = me.avatar_url || ''
+    form.background_url = me.background_url || ''
+    form.tags = (me.tags || []).join(', ')
+    form.links = (me.links || []).join('\n')
+    form.privacy_private = Boolean(me.private)
+  } catch {
+    /* profile extras are optional */
+  }
+}
+
+async function saveProfile() {
+  saving.value = true
+  try {
+    const payload = {
+      nickname: form.nickname.trim(),
+      signature: form.signature.trim(),
+      bio: form.bio.trim(),
+      region: form.region.trim(),
+      avatar_url: form.avatar_url.trim(),
+      background_url: form.background_url.trim(),
+      tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
+      links: form.links.split('\n').map((t) => t.trim()).filter(Boolean),
+      privacy_private: form.privacy_private,
+    }
+    await authApi.updateProfile(payload)
+    ui.toast('资料已保存', 'success')
+    const me = await authApi.me()
+    auth.user = me
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function uploadAvatar(e: Event, field: 'avatar_url' | 'background_url') {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  try {
+    const f = new FormData()
+    f.append('file', file, file.name)
+    f.append('kind', 'image')
+    f.append('filename', file.name)
+    const res = await api.upload<{ url: string }>('/media', f)
+    form[field] = res.url
+    ui.toast('图片已上传，记得保存', 'success')
+  } catch (err) {
+    ui.toast(errorMessage(err), 'error')
+  }
+}
+
+async function changePassword() {
+  if (passwords.new_password !== passwords.confirm) return ui.toast('两次输入的新密码不一致', 'error')
+  saving.value = true
+  try {
+    await authApi.changePassword(passwords.old_password, passwords.new_password)
+    ui.toast('密码已更新，请重新登录', 'success')
+    await auth.logout()
+    router.push('/login')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function loadSessions() {
+  sessionsBusy.value = true
+  try {
+    sessions.value = await authApi.sessions()
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    sessionsBusy.value = false
+  }
+}
+
+async function revoke(id: number) {
+  try {
+    await api.del(`/auth/sessions/${id}`)
+    sessions.value = sessions.value.filter((s) => s.id !== id)
+    ui.toast('已下线该设备', 'success')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  }
+}
+
+async function loadPrefs() {
+  try {
+    prefs.value = await notificationApi.prefs()
+  } catch {
+    prefs.value = {}
+  }
+}
+
+async function savePrefs() {
+  try {
+    await notificationApi.savePrefs(prefs.value)
+    ui.toast('通知偏好已保存', 'success')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  }
+}
+
+const prefLabels: Record<string, string> = {
+  reply: '回复与评论',
+  like: '点赞',
+  follow: '新的关注者',
+  mention: '被提及',
+  system: '系统公告',
+  moderation: '审核结果',
+  email: '邮件通知',
+  push: '浏览器推送',
+}
+
+onMounted(async () => {
+  await Promise.allSettled([loadProfile(), loadPrefs(), loadSessions()])
+})
+</script>
+
+<template>
+  <div class="page settings">
+    <h1>设置</h1>
+    <div class="settings__grid">
+      <nav class="card nav">
+        <button :class="{ on: tab === 'profile' }" @click="tab = 'profile'">资料</button>
+        <button :class="{ on: tab === 'account' }" @click="tab = 'account'">账号安全</button>
+        <button :class="{ on: tab === 'notifications' }" @click="tab = 'notifications'">通知</button>
+        <button :class="{ on: tab === 'sessions' }" @click="tab = 'sessions'">登录设备</button>
+        <button :class="{ on: tab === 'appearance' }" @click="tab = 'appearance'">外观</button>
+      </nav>
+
+      <section class="card card--pad pane">
+        <template v-if="tab === 'profile'">
+          <h2>公开资料</h2>
+          <div class="row" style="margin: 12px 0 18px">
+            <UserAvatar :src="form.avatar_url" :name="form.nickname || profile?.username" :size="64" />
+            <label class="btn btn--sm">更换头像<input type="file" accept="image/*" hidden @change="uploadAvatar($event, 'avatar_url')" /></label>
+            <label class="btn btn--sm btn--ghost">更换背景<input type="file" accept="image/*" hidden @change="uploadAvatar($event, 'background_url')" /></label>
+          </div>
+          <div class="grid grid--2">
+            <div class="field"><label>昵称</label><input v-model="form.nickname" class="input" maxlength="48" /></div>
+            <div class="field"><label>所在地</label><input v-model="form.region" class="input" placeholder="例如：四川 · 南充" /></div>
+          </div>
+          <div class="field"><label>一句话签名</label><input v-model="form.signature" class="input" maxlength="120" /></div>
+          <div class="field"><label>简介</label><textarea v-model="form.bio" class="textarea" rows="4" maxlength="1000" /></div>
+          <div class="field"><label>标签（逗号分隔）</label><input v-model="form.tags" class="input" placeholder="Go, 摄影, 独立开发" /></div>
+          <div class="field"><label>链接（每行一个）</label><textarea v-model="form.links" class="textarea" rows="3" placeholder="https://example.com" /></div>
+          <label class="row" style="gap: 8px; font-size: 13.5px; color: var(--text-soft)">
+            <input v-model="form.privacy_private" type="checkbox" /> 隐藏我的主页（仅关注者可见）
+          </label>
+          <div class="row" style="margin-top: 18px">
+            <button class="btn btn--primary" :disabled="saving" @click="saveProfile">{{ saving ? '保存中…' : '保存资料' }}</button>
+          </div>
+        </template>
+
+        <template v-else-if="tab === 'account'">
+          <h2>账号安全</h2>
+          <p class="faint" style="font-size: 13px">
+            账号 {{ auth.user?.username }} · 邮箱 {{ auth.user?.email || '未绑定' }} · 注册于 {{ formatDate(auth.user?.created_at, 'YYYY-MM-DD') }}
+          </p>
+          <div class="divider" />
+          <h3 style="font-size: 15px">修改密码</h3>
+          <div class="field"><label>当前密码</label><input v-model="passwords.old_password" type="password" class="input" autocomplete="current-password" /></div>
+          <div class="field"><label>新密码</label><input v-model="passwords.new_password" type="password" class="input" autocomplete="new-password" />
+            <span class="faint" style="font-size: 12px">至少 10 位，包含大小写、数字与符号更安全</span>
+          </div>
+          <div class="field"><label>确认新密码</label><input v-model="passwords.confirm" type="password" class="input" autocomplete="new-password" /></div>
+          <button class="btn btn--primary" :disabled="saving || !passwords.old_password || !passwords.new_password" @click="changePassword">更新密码</button>
+          <div class="divider" />
+          <div class="row row--between">
+            <div>
+              <strong style="font-size: 14px">退出登录</strong>
+              <p class="faint" style="margin: 2px 0 0; font-size: 12.5px">当前设备立即失效</p>
+            </div>
+            <button class="btn btn--danger" @click="auth.logout().then(() => router.push('/login'))">退出</button>
+          </div>
+        </template>
+
+        <template v-else-if="tab === 'notifications'">
+          <h2>通知偏好</h2>
+          <p class="faint" style="font-size: 13px">选择哪些事件需要提醒你。</p>
+          <ul class="prefs">
+            <li v-for="(label, key) in prefLabels" :key="key" class="pref">
+              <span>{{ label }}</span>
+              <el-switch v-model="prefs[key]" />
+            </li>
+          </ul>
+          <div class="row" style="margin-top: 16px">
+            <button class="btn btn--primary" @click="savePrefs">保存偏好</button>
+            <button class="btn btn--ghost" @click="notifications.markRead([], true).then(() => ui.toast('已全部已读', 'success'))">全部标记已读</button>
+          </div>
+        </template>
+
+        <template v-else-if="tab === 'sessions'">
+          <div class="row row--between">
+            <h2 style="margin: 0">登录设备</h2>
+            <button class="btn btn--sm" :disabled="sessionsBusy" @click="loadSessions">刷新</button>
+          </div>
+          <p class="faint" style="font-size: 13px">发现可疑设备时，直接让它下线。</p>
+          <ul v-if="sessions.length" class="sessions">
+            <li v-for="s in sessions" :key="s.id" class="session">
+              <div class="grow">
+                <strong style="font-size: 13.5px">{{ s.device_name || s.user_agent || '未知设备' }}</strong>
+                <p class="faint" style="margin: 2px 0 0; font-size: 12px">最近活跃 {{ formatDate(s.last_seen_at || s.created_at) }} · IP {{ s.ip || '—' }}</p>
+              </div>
+              <span v-if="s.current" class="pill pill--accent">当前</span>
+              <button v-else class="btn btn--sm btn--danger" @click="revoke(s.id)">下线</button>
+            </li>
+          </ul>
+          <p v-else class="faint">暂无其他登录记录。</p>
+        </template>
+
+        <template v-else>
+          <h2>外观</h2>
+          <p class="faint" style="font-size: 13px">跟随系统或手动选择深色 / 浅色主题。</p>
+          <div class="row" style="gap: 10px; margin-top: 12px">
+            <button class="theme-card" :class="{ on: ui.theme === 'dark' }" @click="ui.theme = 'dark'; ui.applyTheme()">
+              <div class="theme-preview dark" />深色
+            </button>
+            <button class="theme-card" :class="{ on: ui.theme === 'light' }" @click="ui.theme = 'light'; ui.applyTheme()">
+              <div class="theme-preview light" />浅色
+            </button>
+          </div>
+          <div class="divider" />
+          <p class="faint" style="font-size: 12.5px">
+            服务器版本：{{ (systemApi as any) ? '' : '' }}
+          </p>
+        </template>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.settings__grid { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 14px; }
+.nav { padding: 6px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: calc(var(--header-h) + 16px); }
+.nav button { text-align: left; border: 0; background: transparent; color: var(--text-soft); padding: 10px 12px; border-radius: 9px; font-size: 13.5px; cursor: pointer; }
+.nav button:hover { background: var(--bg-soft); color: var(--text); }
+.nav button.on { background: rgba(110, 231, 183, 0.12); color: var(--accent); }
+.pane h2 { font-size: 19px; margin-bottom: 4px; }
+.prefs { list-style: none; margin: 12px 0 0; padding: 0; }
+.pref { display: flex; align-items: center; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.sessions { list-style: none; margin: 12px 0 0; padding: 0; }
+.session { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.theme-card { display: flex; flex-direction: column; gap: 8px; align-items: center; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-soft); color: var(--text-soft); cursor: pointer; font-size: 12.5px; }
+.theme-card.on { border-color: var(--accent); color: var(--accent); }
+.theme-preview { width: 96px; height: 56px; border-radius: 8px; }
+.theme-preview.dark { background: linear-gradient(140deg, #111821, #0b0f14); border: 1px solid rgba(255,255,255,0.1); }
+.theme-preview.light { background: linear-gradient(140deg, #ffffff, #eef2f7); border: 1px solid rgba(15,23,42,0.1); }
+@media (max-width: 860px) {
+  .settings__grid { grid-template-columns: 1fr; }
+  .nav { position: static; flex-direction: row; overflow-x: auto; }
+  .nav button { white-space: nowrap; }
+}
+</style>

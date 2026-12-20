@@ -1,0 +1,344 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import EmptyState from '@/components/EmptyState.vue'
+import { api, errorMessage } from '@/api/http'
+import { formatDate } from '@/utils/time'
+import { useUiStore } from '@/stores/ui'
+import { useAuthStore } from '@/stores/auth'
+
+const ui = useUiStore()
+const auth = useAuthStore()
+
+type Tab = 'overview' | 'users' | 'moderation' | 'reports' | 'certifications' | 'plugins' | 'settings' | 'audit' | 'system'
+const tab = ref<Tab>('overview')
+
+const dashboard = ref<Record<string, any>>({})
+const stats = ref<Record<string, any>>({})
+const users = ref<Array<Record<string, any>>>([])
+const userQuery = ref('')
+const pending = ref<Record<string, any>>({ posts: [], comments: [], counts: {} })
+const reports = ref<Array<Record<string, any>>>([])
+const certs = ref<Array<Record<string, any>>>([])
+const plugins = ref<Array<Record<string, any>>>([])
+const settings = ref<Array<Record<string, any>>>([])
+const audit = ref<Array<Record<string, any>>>([])
+const loading = ref(false)
+const settingDraft = ref<Record<string, string>>({})
+
+const tabs = computed(() =>
+  [
+    { key: 'overview', label: '概览', perm: 'admin.dashboard' },
+    { key: 'users', label: '用户', perm: 'admin.users' },
+    { key: 'moderation', label: '审核队列', perm: 'report.handle' },
+    { key: 'reports', label: '举报', perm: 'report.handle' },
+    { key: 'certifications', label: '认证', perm: 'certification.review' },
+    { key: 'plugins', label: '插件', perm: 'admin.plugins' },
+    { key: 'settings', label: '站点设置', perm: 'admin.settings' },
+    { key: 'audit', label: '审计日志', perm: 'admin.audit' },
+    { key: 'system', label: '系统', perm: 'admin.system' },
+  ].filter((t) => !auth.user?.permissions?.length || auth.user.permissions.includes(t.perm)),
+)
+
+async function guard<T>(fn: () => Promise<T>): Promise<T | undefined> {
+  loading.value = true
+  try {
+    return await fn()
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+    return undefined
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadTab() {
+  await guard(async () => {
+    if (tab.value === 'overview') {
+      dashboard.value = await api.get('/admin/dashboard')
+    } else if (tab.value === 'users') {
+      const res: any = await api.get('/admin/users', { q: userQuery.value || undefined, page: 1, page_size: 30 })
+      users.value = res.items
+    } else if (tab.value === 'moderation') {
+      pending.value = await api.get('/admin/moderation')
+    } else if (tab.value === 'reports') {
+      const res: any = await api.get('/admin/reports', { status: 'pending', page: 1, page_size: 30 })
+      reports.value = res.items
+    } else if (tab.value === 'certifications') {
+      const res: any = await api.get('/admin/certifications', { status: 'pending', page: 1, page_size: 30 })
+      certs.value = res.items
+    } else if (tab.value === 'plugins') {
+      plugins.value = await api.get('/admin/plugins')
+    } else if (tab.value === 'settings') {
+      settings.value = await api.get('/admin/settings')
+      settingDraft.value = Object.fromEntries(settings.value.map((s) => [s.key, s.value]))
+    } else if (tab.value === 'audit') {
+      const res: any = await api.get('/admin/audit', { page: 1, page_size: 40 })
+      audit.value = res.items
+    } else if (tab.value === 'system') {
+      stats.value = await api.get('/admin/system/stats')
+    }
+  })
+}
+
+async function setUserStatus(id: number, status: string) {
+  await guard(async () => {
+    await api.post(`/admin/users/${id}/status`, { status, reason: 'admin action' })
+    ui.toast('已更新用户状态', 'success')
+    users.value = users.value.map((u) => (u.id === id ? { ...u, status } : u))
+  })
+}
+
+async function review(kind: 'post' | 'comment', id: number, action: 'approve' | 'reject') {
+  await guard(async () => {
+    await api.post(`/admin/moderation/${kind}/${id}`, { action, reason: '' })
+    if (kind === 'post') pending.value.posts = pending.value.posts.filter((p: any) => p.id !== id)
+    else pending.value.comments = pending.value.comments.filter((c: any) => c.id !== id)
+    ui.toast('已处理', 'success')
+  })
+}
+
+async function handleReport(id: number, accept: boolean) {
+  await guard(async () => {
+    await api.post(`/admin/reports/${id}`, { accept, action: accept ? 'remove' : 'dismiss', result: accept ? '内容已隐藏' : '举报不成立' })
+    reports.value = reports.value.filter((r) => r.id !== id)
+    ui.toast('已处理举报', 'success')
+  })
+}
+
+async function reviewCert(id: number, approve: boolean) {
+  await guard(async () => {
+    await api.post(`/admin/certifications/${id}`, { approve, note: approve ? '材料齐全' : '材料不足' })
+    certs.value = certs.value.filter((c) => c.id !== id)
+    ui.toast('已提交审核结果', 'success')
+  })
+}
+
+async function togglePlugin(item: Record<string, any>, enable: boolean) {
+  await guard(async () => {
+    await api.post(`/admin/plugins/${item.plugin.id}/${enable ? 'enable' : 'disable'}`)
+    item.plugin.enabled = enable
+    ui.toast(enable ? '已启用' : '已停用', 'success')
+  })
+}
+
+async function saveSetting(key: string) {
+  await guard(async () => {
+    await api.put('/admin/settings', { key, value: settingDraft.value[key] })
+    ui.toast(`已保存 ${key}`, 'success')
+  })
+}
+
+function switchTab(t: Tab) {
+  tab.value = t
+  loadTab()
+}
+
+onMounted(loadTab)
+</script>
+
+<template>
+  <div class="page admin">
+    <div class="row row--between" style="margin-bottom: 14px">
+      <div>
+        <h1 style="margin-bottom: 2px">管理后台</h1>
+        <p class="faint" style="margin: 0; font-size: 13px">当前身份：{{ auth.user?.role }} · 所有操作都会写入审计日志</p>
+      </div>
+      <button class="btn btn--sm" :disabled="loading" @click="loadTab">{{ loading ? '刷新中…' : '刷新' }}</button>
+    </div>
+
+    <div class="admin__grid">
+      <nav class="card nav">
+        <button v-for="t in tabs" :key="t.key" :class="{ on: tab === t.key }" @click="switchTab(t.key as Tab)">{{ t.label }}</button>
+      </nav>
+
+      <section class="main">
+        <template v-if="tab === 'overview'">
+          <div class="stats">
+            <div class="card card--pad stat"><span class="faint">用户</span><strong>{{ dashboard.users ?? '—' }}</strong><span class="faint tiny">今日 +{{ dashboard.new_users_today ?? 0 }}</span></div>
+            <div class="card card--pad stat"><span class="faint">在线</span><strong>{{ dashboard.online ?? 0 }}</strong><span class="faint tiny">实时连接</span></div>
+            <div class="card card--pad stat"><span class="faint">帖子</span><strong>{{ dashboard.posts ?? '—' }}</strong><span class="faint tiny">今日 +{{ dashboard.posts_today ?? 0 }}</span></div>
+            <div class="card card--pad stat"><span class="faint">待审</span><strong>{{ dashboard.pending_review ?? 0 }}</strong><span class="faint tiny">需要人工处理</span></div>
+            <div class="card card--pad stat"><span class="faint">举报</span><strong>{{ dashboard.open_reports ?? 0 }}</strong><span class="faint tiny">未处理</span></div>
+            <div class="card card--pad stat"><span class="faint">被封禁</span><strong>{{ dashboard.banned_users ?? 0 }}</strong><span class="faint tiny">账号</span></div>
+            <div class="card card--pad stat"><span class="faint">订单</span><strong>{{ dashboard.orders ?? 0 }}</strong><span class="faint tiny">累计</span></div>
+            <div class="card card--pad stat"><span class="faint">收入</span><strong>¥{{ ((dashboard.revenue_cents || 0) / 100).toFixed(2) }}</strong><span class="faint tiny">累计</span></div>
+          </div>
+        </template>
+
+        <template v-else-if="tab === 'users'">
+          <form class="row" style="margin-bottom: 12px" @submit.prevent="loadTab">
+            <input v-model="userQuery" class="input" placeholder="搜索用户名 / 邮箱" />
+            <button class="btn">搜索</button>
+          </form>
+          <div class="card table">
+            <div class="tr th"><span>用户</span><span>角色</span><span>状态</span><span>操作</span></div>
+            <div v-for="u in users" :key="u.id" class="tr">
+              <span>
+                <strong>{{ u.username }}</strong>
+                <small class="faint">{{ u.email }}</small>
+              </span>
+              <span class="pill">{{ u.role }}</span>
+              <span class="pill" :class="{ 'pill--accent': u.status === 'normal' }">{{ u.status }}</span>
+              <span class="row" style="gap: 6px">
+                <button v-if="u.status !== 'banned'" class="btn btn--sm btn--danger" @click="setUserStatus(u.id, 'banned')">封禁</button>
+                <button v-else class="btn btn--sm" @click="setUserStatus(u.id, 'normal')">解除</button>
+                <button v-if="u.status === 'normal'" class="btn btn--sm" @click="setUserStatus(u.id, 'muted')">禁言</button>
+              </span>
+            </div>
+            <EmptyState v-if="!users.length" title="没有匹配的用户" />
+          </div>
+        </template>
+
+        <template v-else-if="tab === 'moderation'">
+          <div class="counts">
+            <span class="pill">帖子 {{ pending.counts?.posts ?? 0 }}</span>
+            <span class="pill">评论 {{ pending.counts?.comments ?? 0 }}</span>
+            <span class="pill">举报 {{ pending.counts?.reports ?? 0 }}</span>
+            <span class="pill">认证 {{ pending.counts?.certifications ?? 0 }}</span>
+          </div>
+          <h3 class="sec">待审帖子</h3>
+          <EmptyState v-if="!pending.posts?.length" title="没有待审帖子" />
+          <div v-else class="col" style="gap: 10px">
+            <article v-for="p in pending.posts" :key="p.id" class="card card--pad">
+              <strong>{{ p.title }}</strong>
+              <p class="faint" style="font-size: 12.5px; margin: 4px 0 8px">作者 #{{ p.author_id }} · {{ formatDate(p.created_at) }}</p>
+              <p class="muted" style="font-size: 13.5px">{{ p.summary }}</p>
+              <div class="row">
+                <button class="btn btn--sm btn--primary" @click="review('post', p.id, 'approve')">通过</button>
+                <button class="btn btn--sm btn--danger" @click="review('post', p.id, 'reject')">驳回</button>
+              </div>
+            </article>
+          </div>
+          <h3 class="sec">待审评论</h3>
+          <EmptyState v-if="!pending.comments?.length" title="没有待审评论" />
+          <div v-else class="col" style="gap: 8px">
+            <div v-for="c in pending.comments" :key="c.id" class="card card--pad row" style="align-items: center">
+              <p class="grow" style="margin: 0; font-size: 13.5px">{{ c.content }}</p>
+              <button class="btn btn--sm btn--primary" @click="review('comment', c.id, 'approve')">通过</button>
+              <button class="btn btn--sm btn--danger" @click="review('comment', c.id, 'reject')">驳回</button>
+            </div>
+          </div>
+        </template>
+
+        <template v-else-if="tab === 'reports'">
+          <EmptyState v-if="!reports.length" title="没有待处理举报" />
+          <div v-else class="col" style="gap: 10px">
+            <article v-for="r in reports" :key="r.id" class="card card--pad">
+              <div class="row row--between">
+                <strong>{{ r.reason }}</strong>
+                <span class="faint" style="font-size: 12px">{{ formatDate(r.created_at) }}</span>
+              </div>
+              <p class="faint" style="font-size: 12.5px; margin: 4px 0">目标：{{ r.target_type }} #{{ r.target_id }} · 举报人 #{{ r.reporter_id }}</p>
+              <p v-if="r.detail" class="muted" style="font-size: 13.5px">{{ r.detail }}</p>
+              <div class="row">
+                <button class="btn btn--sm btn--primary" @click="handleReport(r.id, true)">成立并处理</button>
+                <button class="btn btn--sm" @click="handleReport(r.id, false)">不成立</button>
+              </div>
+            </article>
+          </div>
+        </template>
+
+        <template v-else-if="tab === 'certifications'">
+          <EmptyState v-if="!certs.length" title="没有待审认证" />
+          <div v-else class="col" style="gap: 10px">
+            <article v-for="c in certs" :key="c.id" class="card card--pad">
+              <strong>{{ c.type === 'org' ? '企业认证' : '实名认证' }} · 用户 #{{ c.user_id }}</strong>
+              <p class="faint" style="font-size: 12.5px; margin: 4px 0">{{ formatDate(c.created_at) }}</p>
+              <p class="muted" style="font-size: 13.5px">{{ c.real_name }} · {{ c.org_name || '' }}</p>
+              <div class="row">
+                <button class="btn btn--sm btn--primary" @click="reviewCert(c.id, true)">通过</button>
+                <button class="btn btn--sm btn--danger" @click="reviewCert(c.id, false)">驳回</button>
+              </div>
+            </article>
+          </div>
+        </template>
+
+        <template v-else-if="tab === 'plugins'">
+          <EmptyState v-if="!plugins.length" title="还没有安装插件" hint="插件安装后默认不授予任何权限" />
+          <div v-else class="col" style="gap: 10px">
+            <article v-for="item in plugins" :key="item.plugin.id" class="card card--pad">
+              <div class="row row--between">
+                <strong>{{ item.plugin.name }} <span class="faint" style="font-size: 12px">v{{ item.plugin.version }}</span></strong>
+                <span v-if="item.plugin.official" class="pill pill--accent">官方</span>
+              </div>
+              <p class="muted" style="font-size: 13.5px">{{ item.plugin.description }}</p>
+              <div class="row wrap" style="gap: 6px">
+                <span v-for="g in item.permissions" :key="g.id" class="pill">{{ g.scope }}{{ g.granted ? ' ✓' : '' }}</span>
+              </div>
+              <div class="row" style="margin-top: 10px">
+                <button class="btn btn--sm" :class="{ 'btn--primary': !item.plugin.enabled }" @click="togglePlugin(item, !item.plugin.enabled)">
+                  {{ item.plugin.enabled ? '停用' : '启用' }}
+                </button>
+              </div>
+            </article>
+          </div>
+        </template>
+
+        <template v-else-if="tab === 'settings'">
+          <div class="settings-list">
+            <div v-for="s in settings" :key="s.key" class="setting-row">
+              <div>
+                <strong style="font-size: 13.5px">{{ s.key }}</strong>
+                <p class="faint" style="margin: 2px 0 0; font-size: 12px">{{ s.description || s.group }}</p>
+              </div>
+              <div class="row">
+                <input v-model="settingDraft[s.key]" class="input" style="width: 220px" />
+                <button class="btn btn--sm" @click="saveSetting(s.key)">保存</button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <template v-else-if="tab === 'audit'">
+          <div class="card table">
+            <div class="tr th"><span>时间</span><span>操作</span><span>对象</span></div>
+            <div v-for="a in audit" :key="a.id" class="tr">
+              <span class="faint">{{ formatDate(a.created_at) }}</span>
+              <span>{{ a.action }}</span>
+              <span class="faint">{{ a.target_type }} #{{ a.target_id }}</span>
+            </div>
+            <EmptyState v-if="!audit.length" title="暂无审计记录" />
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="stats">
+            <div class="card card--pad stat"><span class="faint">运行时长</span><strong>{{ Math.floor((stats.uptime_seconds || 0) / 3600) }}h</strong></div>
+            <div class="card card--pad stat"><span class="faint">内存占用</span><strong>{{ Math.round(stats.heap_used_mb || 0) }} MB</strong></div>
+            <div class="card card--pad stat"><span class="faint">协程</span><strong>{{ stats.go_routines ?? '—' }}</strong></div>
+            <div class="card card--pad stat"><span class="faint">负载 1m</span><strong>{{ (stats.load1 || 0).toFixed?.(2) ?? stats.load1 }}</strong></div>
+            <div class="card card--pad stat"><span class="faint">磁盘剩余</span><strong>{{ Math.round(stats.disk_free_gb || 0) }} GB</strong></div>
+            <div class="card card--pad stat"><span class="faint">Go 版本</span><strong style="font-size: 15px">{{ stats.go_version }}</strong></div>
+          </div>
+        </template>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.admin__grid { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 16px; align-items: start; }
+.nav { padding: 6px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: calc(var(--header-h) + 16px); }
+.nav button { text-align: left; border: 0; background: transparent; color: var(--text-soft); padding: 9px 12px; border-radius: 9px; font-size: 13.5px; cursor: pointer; }
+.nav button:hover { background: var(--bg-soft); color: var(--text); }
+.nav button.on { background: rgba(110, 231, 183, 0.12); color: var(--accent); }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.stat { display: flex; flex-direction: column; gap: 2px; }
+.stat strong { font-size: 24px; letter-spacing: -0.02em; }
+.tiny { font-size: 11.5px; }
+.sec { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-faint); margin: 20px 0 10px; }
+.counts { display: flex; gap: 8px; flex-wrap: wrap; }
+.table { padding: 6px; overflow-x: auto; }
+.tr { display: grid; grid-template-columns: 2fr 1fr 1fr 1.4fr; gap: 10px; padding: 10px 12px; align-items: center; font-size: 13.5px; border-bottom: 1px solid var(--line); }
+.tr:last-child { border-bottom: 0; }
+.tr.th { color: var(--text-faint); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+.tr span small { display: block; font-size: 11.5px; }
+.settings-list { display: flex; flex-direction: column; gap: 2px; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+@media (max-width: 900px) {
+  .admin__grid { grid-template-columns: 1fr; }
+  .nav { position: static; flex-direction: row; overflow-x: auto; }
+  .nav button { white-space: nowrap; }
+  .tr { grid-template-columns: 1fr 1fr; }
+}
+</style>

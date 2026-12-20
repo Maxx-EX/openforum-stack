@@ -1,0 +1,14 @@
+# OpenForum — lite overlay. Combine with base.yml:
+#   docker compose -f base.yml -f lite.yml --profile lite up -d
+services:
+  api:
+    environment:
+      OF_APP_EDITION: lite
+      OF_MODULES_ENABLED: auth,profile,forum,comments,search,notifications,admin,system,pwa
+      OF_VIDEO_ENABLED: "false"
+      OF_AI_BASE_URL: ""
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 768M

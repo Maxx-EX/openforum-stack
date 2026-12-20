@@ -1,0 +1,115 @@
+# OpenForum — shared Compose base.
+# Edition overlays (lite/standard/pro/full/enterprise) enable services through
+# profiles; run with `docker compose -f base.yml -f <edition>.yml --profile <edition> up -d`.
+name: openforum
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:16.3-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-openforum}
+      POSTGRES_USER: ${POSTGRES_USER:-openforum}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-openforum} -d ${POSTGRES_DB:-openforum}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  redis:
+    image: redis:7.2.5-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "${REDIS_MAXMEMORY:-256mb}", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    logging: *logging
+
+  minio:
+    image: minio/minio:RELEASE.2024-06-13T22-53-53Z
+    restart: unless-stopped
+    profiles: ["s3", "pro", "full", "enterprise"]
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-openforum}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  api:
+    build:
+      context: ../..
+      dockerfile: backend-go/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      OF_APP_ENV: production
+      OF_HTTP_ADDR: :8080
+      OF_HTTP_STATIC_DIR: /app/web
+      OF_DB_DRIVER: postgres
+      OF_DB_DSN: postgres://${POSTGRES_USER:-openforum}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-openforum}?sslmode=disable
+      OF_REDIS_ADDR: redis:6379
+      OF_SECURITY_SECRET: ${OF_SECURITY_SECRET:?set OF_SECURITY_SECRET in .env}
+      OF_APP_SITE_URL: ${SITE_URL:-http://localhost:8080}
+      OF_STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      OF_AI_BASE_URL: ${AI_BASE_URL:-http://ai:8000}
+      OF_AI_API_KEY: ${OF_AI_API_KEY:-}
+      OF_MODULES_ENABLED: ${OF_MODULES_ENABLED:-}
+      OF_VIDEO_ENABLED: ${OF_VIDEO_ENABLED:-false}
+    volumes:
+      - appdata:/app/data
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/v1/healthz"]
+      interval: 20s
+      timeout: 6s
+      retries: 5
+    logging: *logging
+
+  ai:
+    build:
+      context: ../../backend-python
+    restart: unless-stopped
+    profiles: ["ai", "pro", "full", "enterprise"]
+    environment:
+      OF_AI_API_KEY: ${OF_AI_API_KEY:-}
+      OF_AI_REDIS_URL: redis://redis:6379/0
+      OF_AI_ENABLE_TRANSFORMER: ${OF_AI_ENABLE_TRANSFORMER:-false}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:
+  appdata:

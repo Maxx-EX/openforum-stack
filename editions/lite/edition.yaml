@@ -1,0 +1,45 @@
+# OpenForum edition manifest — Lite
+apiVersion: openforum.io/v1
+kind: Edition
+metadata:
+  name: lite
+  displayName: Lite
+  description: A single-container forum for a small community or a single team.
+  minVersion: 1.0.0
+spec:
+  resources:
+    cpu: 1
+    memory: 1024
+    disk: 10
+  services:
+    - postgres
+    - redis
+  modules:
+    enabled:
+      - auth
+      - profile
+      - forum
+      - comments
+      - search
+      - notifications
+      - admin
+      - system
+      - pwa
+    disabled:
+      - video
+      - ai_moderation
+      - recommendation
+      - channels
+      - groups
+      - certification
+      - membership
+      - marketplace
+      - points
+  features:
+    video: false
+    ai: false
+    websocket: true
+    s3: false
+  profiles:
+    compose:
+      - lite

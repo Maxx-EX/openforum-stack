@@ -1,0 +1,31 @@
+# OpenForum edition manifest — Enterprise
+apiVersion: openforum.io/v1
+kind: Edition
+metadata:
+  name: enterprise
+  displayName: Enterprise
+  description: Full modules plus external object storage, SMTP relays and multi-node notes.
+  minVersion: 1.0.0
+spec:
+  resources:
+    cpu: 16
+    memory: 32768
+    disk: 500
+  services:
+    - postgres
+    - redis
+    - minio
+    - ai
+    - nginx
+  modules:
+    enabled: "*"
+  features:
+    video: true
+    ai: true
+    websocket: true
+    s3: true
+    marketplace: true
+    multiNode: true
+  profiles:
+    compose:
+      - enterprise

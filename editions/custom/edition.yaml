@@ -1,0 +1,36 @@
+# OpenForum edition manifest — Custom
+# Start from this file when assembling a bespoke deployment; every key below is
+# honoured by `installer/install.sh --edition custom --modules a,b,c`.
+apiVersion: openforum.io/v1
+kind: Edition
+metadata:
+  name: custom
+  displayName: Custom
+  description: Bring your own module set and resource envelope.
+  minVersion: 1.0.0
+spec:
+  resources:
+    cpu: 2
+    memory: 4096
+    disk: 50
+  services:
+    - postgres
+    - redis
+  modules:
+    enabled:
+      - auth
+      - profile
+      - forum
+      - comments
+      - search
+      - admin
+      - system
+      - pwa
+  features:
+    video: false
+    ai: false
+    websocket: true
+    s3: false
+  profiles:
+    compose:
+      - standard
