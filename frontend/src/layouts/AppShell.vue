@@ -31,7 +31,13 @@ const nav = computed(() =>
     { to: '/market', label: '市场', icon: ShoppingBag, module: 'marketplace' },
     { to: '/verify', label: '认证', icon: Stamp, module: 'certification' },
     { to: '/points', label: '积分', icon: Trophy, auth: true, module: 'points' },
-  ].filter((item) => (!item.auth || auth.isAuthed) && (!item.module || modules.value[item.module] !== false)),
+    { to: '/moderation', label: '审核台', icon: DataLine, auth: true, staff: true },
+  ].filter(
+    (item) =>
+      (!item.auth || auth.isAuthed) &&
+      (!item.module || modules.value[item.module] !== false) &&
+      (!('staff' in item && item.staff) || auth.isStaff),
+  ),
 )
 
 const mobileNav = computed(() =>

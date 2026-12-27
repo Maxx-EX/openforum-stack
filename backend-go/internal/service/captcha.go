@@ -198,6 +198,9 @@ func svgDataURI(svg string) string {
 // pulls rotation, skew and dust back so characters stay clearly legible.
 type glyphStyle struct {
 	rot, skew   int     // rotation jitter (deg) and horizontal skew
+	scale       float64 // per-character horizontal stretch/compress (±)
+	scaleY      float64 // per-character vertical stretch/compress (±)
+	lines       int     // wavy interference lines drawn over the tile
 	dust        int     // floating specks
 	sweep       float64 // specular band opacity
 	crack       float64 // crack line opacity
@@ -208,11 +211,14 @@ type glyphStyle struct {
 func styleFor(diff string) glyphStyle {
 	switch strings.ToLower(strings.TrimSpace(diff)) {
 	case "easy", "low", "1":
-		return glyphStyle{rot: 2, skew: 0, dust: 4, sweep: 0.12, crack: 0.10, textSize: 39, textOpacity: 1}
+		return glyphStyle{rot: 2, skew: 0, scale: 0.06, scaleY: 0.03, lines: 2, dust: 4, sweep: 0.12, crack: 0.10, textSize: 39, textOpacity: 1}
 	case "hard", "high", "3":
-		return glyphStyle{rot: 9, skew: 5, dust: 26, sweep: 0.8, crack: 0.5, textSize: 35, textOpacity: 0.95}
+		return glyphStyle{rot: 9, skew: 5, scale: 0.18, scaleY: 0.10, lines: 7, dust: 26, sweep: 0.8, crack: 0.5, textSize: 35, textOpacity: 0.95}
 	default: // medium — a human should clear this in one glance
-		return glyphStyle{rot: 4, skew: 1, dust: 8, sweep: 0.22, crack: 0.16, textSize: 38, textOpacity: 1}
+		// medium — more interference lines and visibly stretched / squeezed
+		// letters, but still one glance: rotation and skew stay small, the
+		// stretch stays within ±16% so a human reads "H7KQ" immediately.
+		return glyphStyle{rot: 4, skew: 1, scale: 0.16, scaleY: 0.06, lines: 6, dust: 8, sweep: 0.22, crack: 0.16, textSize: 38, textOpacity: 1}
 	}
 }
 
@@ -256,13 +262,51 @@ func glyphGlassSVG(code string, seed int64, st glyphStyle) string {
 		if st.skew > 0 {
 			skew = r.Intn(st.skew*2+1) - st.skew
 		}
+		// Horizontal stretch / compress: each glyph is scaled about its own
+		// centre, so the letter looks narrower or wider without moving the word.
+		sx := 1.0
+		if st.scale > 0 {
+			sx = 1 + (r.Float64()*2-1)*st.scale
+		}
+		sy := 1.0
+		if st.scaleY > 0 {
+			sy = 1 + (r.Float64()*2-1)*st.scaleY
+		}
+		cx := float64(x0 + 23)
 		// A dark twin sits one pixel lower so the strokes keep their edge on
 		// light backgrounds, without the smear that hurt readability before.
 		fmt.Fprintf(&b, `<text x="%d" y="48" text-anchor="middle" font-family="Georgia,'Times New Roman',serif" font-size="%d" font-weight="700" fill="hsl(%d,55%%,18%%)" opacity="0.45" transform="translate(%d %d)">%c</text>`,
 			x0+23, st.textSize, hue, dx+1, dy+1, ch)
-		fmt.Fprintf(&b, `<text x="%d" y="47" text-anchor="middle" font-family="Georgia,'Times New Roman',serif" font-size="%d" font-weight="700" fill="hsl(%d,92%%,94%%)" opacity="%.2f" transform="rotate(%d %d 34) translate(%d %d) skewX(%d)">%c</text>`,
-			x0+23, st.textSize, hue+8, st.textOpacity, rot, x0+23, dx, dy, skew, ch)
+		fmt.Fprintf(&b, `<text x="%d" y="47" text-anchor="middle" font-family="Georgia,'Times New Roman',serif" font-size="%d" font-weight="700" fill="hsl(%d,92%%,94%%)" opacity="%.2f" transform="rotate(%d %d 34) translate(%d %d) skewX(%d) translate(%.1f 47) scale(%.3f %.3f) translate(%.1f -47)">%c</text>`,
+			x0+23, st.textSize, hue+8, st.textOpacity, rot, x0+23, dx, dy, skew, cx, sx, sy, -cx, ch)
 		b.WriteString(`</g>`)
+	}
+
+	// Wavy interference lines: several seeded sine curves plus one straight
+	// diagonal. They cross the glyphs at low opacity, enough to stop naive
+	// segmentation while keeping the letters readable at a glance.
+	for i := 0; i < st.lines; i++ {
+		y := 12 + r.Float64()*44
+		amp := 3 + r.Float64()*5
+		phase := r.Float64() * 6.28
+		op := 0.26 + r.Float64()*0.10
+		var d strings.Builder
+		fmt.Fprintf(&d, "M-4 %.1f", y)
+		for x := 0; x <= 204; x += 6 {
+			fmt.Fprintf(&d, " L%d %.1f", x, y+amp*math.Sin(float64(x)/18+phase))
+		}
+		fmt.Fprintf(&b, `<path d="%s" fill="none" stroke="hsl(%d,70%%,78%%)" stroke-width="%.1f" stroke-opacity="%.2f"/>`,
+			d.String(), hue+20, 1.0+r.Float64()*0.6, op)
+	}
+	fmt.Fprintf(&b, `<path d="M%d 0 L%d 68" fill="none" stroke="hsl(%d,55%%,70%%)" stroke-width="1" stroke-opacity="%.2f"/>`,
+		r.Intn(60), 140+r.Intn(60), hue, 0.34)
+	// Short scratches: thin, steep strokes over a couple of glyphs. They break
+	// the letter outlines for OCR without hiding the characters from a person.
+	for i := 0; i < st.lines/2+1; i++ {
+		x1 := 10 + r.Intn(170)
+		y1 := 6 + r.Intn(20)
+		fmt.Fprintf(&b, `<path d="M%d %d L%d %d" fill="none" stroke="hsl(%d,65%%,82%%)" stroke-width="%.1f" stroke-opacity="%.2f"/>`,
+			x1, y1, x1+r.Intn(30)-15, y1+18+r.Intn(14), hue+10, 0.9+r.Float64()*0.6, 0.30+r.Float64()*0.14)
 	}
 
 	// Specular sweep and dust sit on top of the glyphs.

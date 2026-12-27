@@ -97,7 +97,7 @@ async function toggleFavorite() {
     </router-link>
 
     <div v-if="tags.length" class="post__tags">
-      <router-link v-for="t in tags.slice(0, 4)" :key="t" :to="{ name: 'search', query: { q: t } }" class="pill"># {{ t }}</router-link>
+      <router-link v-for="t in tags.slice(0, 4)" :key="t" :to="`/tag/${encodeURIComponent(t)}`" class="pill"># {{ t }}</router-link>
     </div>
 
     <footer class="post__foot">

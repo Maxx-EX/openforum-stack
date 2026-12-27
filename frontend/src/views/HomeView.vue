@@ -144,7 +144,7 @@ onMounted(async () => {
         <section class="card card--pad">
           <h3>热门标签</h3>
           <div v-if="tags.length" class="tags">
-            <router-link v-for="t in tags.slice(0, 12)" :key="t.id" :to="{ name: 'search', query: { q: t.name } }" class="tag">
+            <router-link v-for="t in tags.slice(0, 12)" :key="t.id" :to="`/tag/${encodeURIComponent(t.name)}`" class="tag">
               <span># {{ t.name }}</span>
               <span class="faint">{{ t.post_count }}</span>
             </router-link>

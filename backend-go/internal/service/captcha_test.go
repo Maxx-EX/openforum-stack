@@ -41,6 +41,14 @@ func TestGlyphSVGMediumIsLegible(t *testing.T) {
 	if strings.Count(svg, `text-anchor="middle"`) != 8 {
 		t.Fatalf("glyphs not centred: %d anchors", strings.Count(svg, `text-anchor="middle"`))
 	}
+	// More interference than before: six wavy curves plus scratches, and every
+	// glyph carries a horizontal/vertical stretch factor.
+	if n := strings.Count(svg, `<path d="M-4 `); n < 6 {
+		t.Fatalf("medium should draw at least 6 wavy lines, got %d", n)
+	}
+	if !strings.Contains(svg, "scale(") {
+		t.Fatal("medium should stretch glyphs horizontally")
+	}
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(svgDataURI(svg), "data:image/svg+xml;base64,"))
 	if err != nil || !strings.Contains(string(raw), "H") {
 		t.Fatalf("svg data uri round trip failed: %v", err)

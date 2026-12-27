@@ -155,7 +155,7 @@ onMounted(load)
         <h1 class="article__title">{{ post.title }}</h1>
         <div class="row wrap" style="gap: 6px">
           <span v-if="post.category_name" class="pill">{{ post.category_name }}</span>
-          <router-link v-for="t in tags" :key="t" :to="{ name: 'search', query: { q: t } }" class="pill"># {{ t }}</router-link>
+          <router-link v-for="t in tags" :key="t" :to="`/tag/${encodeURIComponent(t)}`" class="pill"># {{ t }}</router-link>
         </div>
 
         <div v-if="post.locked && post.paywall" class="paywall">

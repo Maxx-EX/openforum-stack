@@ -13,6 +13,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/groups', name: 'groups', component: () => import('@/views/GroupsView.vue'), meta: { title: '群聊', auth: true } },
   { path: '/messages', name: 'messages', component: () => import('@/views/MessagesView.vue'), meta: { title: '消息', auth: true } },
   { path: '/notifications', name: 'notifications', component: () => import('@/views/NotificationsView.vue'), meta: { title: '通知', auth: true } },
+  { path: '/tag/:name', name: 'tag', component: () => import('@/views/TagView.vue'), meta: { title: '标签' } },
   { path: '/search', name: 'search', component: () => import('@/views/SearchView.vue'), meta: { title: '搜索' } },
   { path: '/videos', name: 'videos', component: () => import('@/views/VideosView.vue'), meta: { title: '视频' } },
   { path: '/videos/:id', name: 'video', component: () => import('@/views/VideosView.vue'), meta: { title: '视频' } },
@@ -23,6 +24,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/verify', name: 'verify', component: () => import('@/views/CertificationView.vue'), meta: { title: '认证中心' } },
   { path: '/points', name: 'points', component: () => import('@/views/PointsView.vue'), meta: { title: '积分', auth: true } },
   { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue'), meta: { title: '设置', auth: true } },
+  { path: '/moderation', name: 'moderation', component: () => import('@/views/ModerationView.vue'), meta: { title: '审核台', auth: true } },
   { path: '/admin', name: 'admin', component: () => import('@/views/AdminView.vue'), meta: { title: '后台', auth: true, staff: true } },
   { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue'), meta: { title: '未找到', bare: true } },
 ]
