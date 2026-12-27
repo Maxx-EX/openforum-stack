@@ -133,7 +133,11 @@ const strength = computed(() => {
   if (/[^\w\s]/.test(v)) score++
   return score
 })
-const strengthLabel = computed(() => ['太短', '偏弱', '一般', '不错', '很强'][strength.value])
+// Hide the meter until the user types: a red "太短" under an untouched field
+// reads like an error the visitor already made.
+const strengthLabel = computed(() =>
+  password.value ? ['太短', '偏弱', '一般', '不错', '很强'][strength.value] : '',
+)
 
 onMounted(async () => {
   try {
@@ -271,7 +275,9 @@ function friendlyError(e: unknown): string {
           <div class="field">
             <label for="p">密码</label>
             <input id="p" v-model="password" type="password" class="input" autocomplete="new-password" placeholder="至少 8 位，包含字母与数字" required />
-            <div class="meter"><i :style="{ width: `${strength * 25}%` }" /><span class="faint">{{ strengthLabel }}</span></div>
+            <div v-if="password" class="meter">
+              <i :style="{ width: `${strength * 25}%` }" /><span class="faint">{{ strengthLabel }}</span>
+            </div>
           </div>
           <div class="field">
             <label for="c">确认密码</label>

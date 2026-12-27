@@ -58,12 +58,14 @@ p { margin: 0 0 12px; }
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   height: 38px; padding: 0 16px; border-radius: 999px;
   border: 1px solid var(--line-strong); background: var(--bg-soft); color: var(--text);
-  font-size: 14px; font-weight: 550; cursor: pointer; transition: transform 0.12s ease, background 0.2s ease;
+  font-size: 14px; font-weight: 550; cursor: pointer; white-space: nowrap;
+  transition: transform 0.12s ease, background 0.2s ease;
 }
 .btn:hover { background: var(--bg-elev); }
 .btn:active { transform: scale(0.98); }
 .btn--primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
 .btn--ghost { background: transparent; }
+.btn--sm { height: 34px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
 .btn--danger { color: var(--danger); }
 .btn[disabled] { opacity: 0.5; cursor: not-allowed; }
 .input, .textarea, select.input {

@@ -1,5 +1,7 @@
 # OpenForum
 
+[![CI](https://github.com/Maxx-EX/openforum-stack/actions/workflows/ci.yml/badge.svg)](https://github.com/Maxx-EX/openforum-stack/actions/workflows/ci.yml)
+
 开源自建社区平台：论坛、频道、视频、私信、会员与运营后台，一个二进制 + 一个浏览器前端。
 **没有原生 App**——手机、平板、桌面统一通过响应式 Web / PWA 访问。
 
@@ -68,4 +70,5 @@ make build      # 前端构建 + Go 二进制
 
 ## 许可
 
-AGPL-3.0。商用与二次分发需保留版权与来源声明。
+AGPL-3.0（见 [LICENSE](LICENSE)）。商用与二次分发需保留版权与来源声明；
+修改后通过网络提供服务时，须向用户提供对应源码。
