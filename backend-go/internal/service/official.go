@@ -253,3 +253,68 @@ func officialWord(v bool) string {
 	}
 	return "off"
 }
+
+// BroadcastOfficial sends one message from an official account to every member
+// via direct message. Official announcements are supposed to live in the inbox
+// (not only on a bulletin page), so a member who never visits the site still
+// gets a badge on 「私信」.
+//
+// It is deliberately simple and bounded: the message is written to each
+// member's direct conversation with the official account, so it shows up in the
+// normal IM list with unread counts, and each write is independent — one
+// failure does not abort the whole broadcast.
+func (s *Service) BroadcastOfficial(ctx context.Context, actorID uint64, title, body string, limit int) (sent int, failed int, err error) {
+	title = strings.TrimSpace(title)
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return 0, 0, Invalid("消息内容不能为空")
+	}
+	officials := s.OfficialUserIDs(ctx)
+	var sender uint64
+	if len(officials) == 0 {
+		// No account is marked official yet: the operator's own account still
+		// works as the sender, otherwise the feature is dead on a fresh install.
+		sender = actorID
+		if sender == 0 {
+			return 0, 0, Invalid("还没有官方账号，请先在认证或后台把某个账号标为官方")
+		}
+	} else {
+		sender = officials[0]
+	}
+	if actorID != 0 && actorID != sender {
+		// Prefer the operator's own account when it is official, so replies land
+		// with the person who actually sent the broadcast.
+		for _, id := range officials {
+			if id == actorID {
+				sender = actorID
+				break
+			}
+		}
+	}
+	if limit <= 0 || limit > 20000 {
+		limit = 20000
+	}
+	var users []uint64
+	if err := s.DB.WithContext(ctx).Model(&model.User{}).
+		Where("status = ? AND id <> ?", model.StatusNormal, sender).
+		Order("id ASC").Limit(limit).Pluck("id", &users).Error; err != nil {
+		return 0, 0, err
+	}
+	text := body
+	if title != "" {
+		text = title + "\n" + body
+	}
+	for _, uid := range users {
+		conv, e := s.OpenDirect(ctx, sender, uid)
+		if e != nil {
+			failed++
+			continue
+		}
+		if _, e = s.SendMessage(ctx, sender, conv.ID, "text", text, "", nil, 0, ""); e != nil {
+			failed++
+			continue
+		}
+		sent++
+	}
+	return sent, failed, nil
+}

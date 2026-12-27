@@ -55,7 +55,9 @@ POST /auth/login   { "identifier": "admin", "password": "…", "totp_code": "…
 | 评论 | `GET /posts/:id/comments`、`POST /posts/:id/comments`、`POST/DELETE /comments/:id` |
 | 用户 | `GET /users/:id`、`GET/PATCH /me/profile`、`POST /users/:id/follow`、`GET /users/suggested` |
 | 会话 | `GET/POST /conversations`、`GET /conversations/:id/messages`、`POST /conversations/:id/messages` |
-| 频道 | `GET/POST /channels`、`PATCH /channels/:id`、`POST /channels/:id/subscribe` |
+| 频道 | `GET/POST /channels`、`GET /channels/requirements`、`GET /channels/mine`、`PATCH /channels/:id`、`POST /channels/:id/subscribe` |
+| 群聊 | `GET/POST /conversations`、`POST /conversations/group`、`GET/POST /conversations/:id/members`、`DELETE /conversations/:id/members/:uid` |
+| 官方群发 | `POST /admin/official/broadcast`（写到每个成员的私信收件箱） |
 | 视频 | `POST /videos/upload`、`PUT /videos/upload/:upload_id/parts`、`POST …/complete`、`GET /videos/:id` |
 | 通知 | `GET /notifications`、`GET /notifications/count`、`POST /notifications/read`、`PUT /notifications/prefs` |
 | 积分 | `GET /points`、`POST /points/checkin`、`GET /points/leaderboard`、`POST /tasks/:code/claim` |

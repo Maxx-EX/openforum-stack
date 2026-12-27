@@ -25,6 +25,34 @@ const typing = ref('')
 const scroller = ref<HTMLElement | null>(null)
 const hasMore = ref(false)
 
+type MsgTab = 'all' | 'official' | 'direct' | 'group'
+const tab = ref<MsgTab>('all')
+
+const isOfficial = (c: Conversation) => c.type === 'direct' && c.peer?.verified_type === 'official'
+const isGroup = (c: Conversation) => c.type === 'group'
+
+/** 官方号单独置顶分组：官方通知、公告、系统消息都从私信进来，不混在普通聊天里。 */
+const officialConvs = computed(() => convs.value.filter(isOfficial))
+const normalConvs = computed(() => convs.value.filter((c) => !isOfficial(c)))
+const shownConvs = computed(() => {
+  if (tab.value === 'official') return officialConvs.value
+  if (tab.value === 'direct') return normalConvs.value.filter((c) => !isGroup(c))
+  if (tab.value === 'group') return normalConvs.value.filter(isGroup)
+  return convs.value
+})
+const tabCount = (t: MsgTab) => {
+  if (t === 'official') return officialConvs.value.length
+  if (t === 'direct') return normalConvs.value.filter((c) => !isGroup(c)).length
+  if (t === 'group') return normalConvs.value.filter(isGroup).length
+  return convs.value.length
+}
+const emptyHint = computed(() => {
+  if (tab.value === 'official') return '官方账号还没给你发过消息。官方公告、审核结果都会从这里的私信发给你。'
+  if (tab.value === 'group') return '还没有群聊，去群聊页建一个。'
+  if (tab.value === 'direct') return '还没有私信，去别人主页点“私信”。'
+  return '去别人的主页点“私信”开始聊天'
+})
+
 const active = computed(() => convs.value.find((c) => c.id === activeId.value) || null)
 const peerName = (c: Conversation) => c.peer?.nickname || c.peer?.username || c.title || `会话 #${c.id}`
 
@@ -165,10 +193,22 @@ watch(
           <h3 style="margin: 0">消息</h3>
           <router-link to="/notifications" class="pill">通知</router-link>
         </header>
-        <EmptyState v-if="!convs.length" title="还没有会话" hint="去别人的主页点“私信”开始聊天" />
+        <div class="tabs">
+          <button
+            v-for="t in (['all', 'official', 'direct', 'group'] as MsgTab[])"
+            :key="t"
+            class="tab"
+            :class="{ on: tab === t }"
+            @click="tab = t"
+          >
+            {{ { all: '全部', official: '官方', direct: '私信', group: '群聊' }[t] }}
+            <span class="tab__n">{{ tabCount(t) }}</span>
+          </button>
+        </div>
+        <EmptyState v-if="!shownConvs.length" title="这里还没有会话" :hint="emptyHint" />
         <ul v-else class="convs">
           <li
-            v-for="c in convs"
+            v-for="c in shownConvs"
             :key="c.id"
             class="conv"
             :class="{ on: c.id === activeId }"
@@ -177,7 +217,11 @@ watch(
             <UserAvatar :src="c.peer?.avatar_url || c.avatar_url" :name="peerName(c)" :size="40" />
             <div class="grow" style="min-width: 0">
               <div class="row row--between" style="gap: 6px">
-                <strong class="conv__name">{{ peerName(c) }}</strong>
+                <strong class="conv__name">
+                  {{ peerName(c) }}
+                  <span v-if="isOfficial(c)" class="conv__official">官方</span>
+                  <span v-else-if="isGroup(c)" class="conv__tag">群</span>
+                </strong>
                 <span class="faint" style="font-size: 11.5px">{{ c.last_message ? fromNow(c.last_message.created_at) : '' }}</span>
               </div>
               <p class="conv__preview">{{ c.last_message?.body || '开始对话吧' }}</p>
@@ -243,6 +287,12 @@ watch(
 .conv.on { background: rgba(110, 231, 183, 0.1); }
 .conv__name { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conv__preview { margin: 0; font-size: 12.5px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabs { display: flex; gap: 4px; padding: 0 12px 8px; }
+.tab { border: 0; background: transparent; color: var(--text-soft); font-size: 12.5px; padding: 5px 9px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.tab.on { background: var(--bg-soft); color: var(--text); }
+.tab__n { font-size: 10.5px; color: var(--text-faint); }
+.conv__official { font-size: 10px; padding: 1px 5px; border-radius: 4px; color: #6ee7b7; border: 1px solid rgba(110, 231, 183, 0.4); margin-left: 4px; vertical-align: 1px; }
+.conv__tag { font-size: 10px; color: var(--text-faint); border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; margin-left: 4px; }
 .conv__unread { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 11px; display: grid; place-items: center; }
 .msg__pane { display: flex; flex-direction: column; overflow: hidden; }
 .msg__pane-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--line); }

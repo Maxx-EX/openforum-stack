@@ -23,8 +23,10 @@ const nav = computed(() =>
   [
     { to: '/', label: '首页', icon: HomeFilled },
     { to: '/channels', label: '频道', icon: Postcard, module: 'channels' },
+    { to: '/messages', label: '私信', icon: ChatDotRound, auth: true, module: 'groups' },
+    { to: '/groups', label: '群聊', icon: User, auth: true, module: 'groups' },
+    { to: '/me', label: '我的', icon: User, auth: true },
     { to: '/videos', label: '视频', icon: VideoCamera, module: 'video' },
-    { to: '/messages', label: '消息', icon: ChatDotRound, auth: true, module: 'groups' },
     { to: '/notifications', label: '通知', icon: Bell, auth: true, badge: notifications.unread },
     { to: '/market', label: '市场', icon: ShoppingBag, module: 'marketplace' },
     { to: '/verify', label: '认证', icon: Stamp, module: 'certification' },
@@ -37,8 +39,8 @@ const mobileNav = computed(() =>
     { to: '/', label: '首页', icon: HomeFilled },
     { to: '/channels', label: '频道', icon: Compass },
     { to: '/compose', label: '发布', icon: Plus, auth: true },
-    { to: '/messages', label: '消息', icon: ChatDotRound, auth: true, badge: notifications.unread },
-    { to: auth.isAuthed ? `/u/${auth.user?.username ?? 'me'}` : '/login', label: '我的', icon: User },
+    { to: '/messages', label: '私信', icon: ChatDotRound, auth: true, badge: notifications.unread },
+    { to: auth.isAuthed ? '/me' : '/login', label: '我的', icon: User },
   ],
 )
 
@@ -112,7 +114,7 @@ function onSearch(e: Event) {
             <router-link to="/compose" class="btn btn--primary btn--sm">
               <el-icon><Plus /></el-icon><span class="hide-sm">发布</span>
             </router-link>
-            <router-link :to="`/u/${auth.user?.username}`">
+            <router-link :to="auth.isAuthed ? '/me' : '/login'">
               <UserAvatar :src="auth.user?.avatar_url" :name="auth.user?.nickname || auth.user?.username" :size="32" />
             </router-link>
           </template>
@@ -147,7 +149,10 @@ function onSearch(e: Event) {
               <div class="faint" style="font-size: 12px">Lv.{{ auth.user?.level ?? 1 }} · {{ auth.user?.points ?? 0 }} 积分</div>
             </div>
           </div>
-          <router-link :to="`/u/${auth.user?.username}`" class="btn btn--sm" style="width: 100%; margin-top: 12px">个人主页</router-link>
+          <div class="row" style="gap: 8px; margin-top: 12px">
+            <router-link to="/me" class="btn btn--sm grow">我的</router-link>
+            <router-link :to="`/u/${auth.user?.username}`" class="btn btn--sm grow">个人主页</router-link>
+          </div>
         </div>
         <p class="faint sidebar__foot">OpenForum · 自托管开源社区</p>
       </aside>

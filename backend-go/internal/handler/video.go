@@ -195,6 +195,21 @@ func (h *Handler) HLS(c *gin.Context) {
 	c.File(full)
 }
 
+// MyChannels lists channels owned by the caller.
+func (h *Handler) MyChannels(c *gin.Context) {
+	rows, err := h.Svc.MyChannels(c.Request.Context(), me(c).UserID)
+	if err != nil {
+		h.err(c, err)
+		return
+	}
+	httpx.OK(c, rows)
+}
+
+// ChannelRequirements exposes the follower gate so the UI can explain it.
+func (h *Handler) ChannelRequirements(c *gin.Context) {
+	httpx.OK(c, h.Svc.ChannelCreateRequirements(c.Request.Context(), me(c).UserID))
+}
+
 // CreateChannel handles POST /channels.
 func (h *Handler) CreateChannel(c *gin.Context) {
 	var in service.ChannelInput

@@ -331,6 +331,11 @@ export const preferencesApi = {
   setWatermark: (mode: string) => api.put<UserPreferences>('/me/preferences', { watermark_mode: mode }),
 }
 
+export const reportApi = {
+  create: (targetType: string, targetId: number, reason: string, detail = '') =>
+    api.post('/reports', { target_type: targetType, target_id: targetId, reason, detail }),
+}
+
 export const notificationApi = {
   list: (params: Record<string, unknown>) => api.get<{ items: NotificationItem[]; page: PageMeta; unread: number }>('/notifications', params),
   count: () => api.get<{ count: number }>('/notifications/count'),
@@ -346,6 +351,9 @@ export const chatApi = {
   messages: (id: number, before = 0, limit = 30) => api.get<{ items: Message[]; has_more: boolean }>(`/conversations/${id}/messages`, { before, limit }),
   send: (id: number, body: string, client_msg_id: string) => api.post<Message>(`/conversations/${id}/messages`, { body, client_msg_id }),
   read: (id: number, last_id: number) => api.post(`/conversations/${id}/read`, { last_id }),
+  members: (id: number) => api.get<PublicUser[]>(`/conversations/${id}/members`),
+  addMembers: (id: number, member_ids: number[]) => api.post(`/conversations/${id}/members`, { member_ids }),
+  removeMember: (id: number, uid: number) => api.del(`/conversations/${id}/members/${uid}`),
 }
 
 export const videoApi = {
@@ -367,7 +375,18 @@ export const videoApi = {
   publish: (id: number) => api.post(`/videos/${id}/publish`),
 }
 
+export interface ChannelRequirements {
+  required_followers: number
+  followers: number
+  allowed: boolean
+  staff: boolean
+  reason?: string
+}
+
 export const channelApi = {
+  mine: () => api.get<Channel[]>('/channels/mine'),
+  requirements: () => api.get<ChannelRequirements>('/channels/requirements'),
+  create: (payload: Record<string, unknown>) => api.post<Channel>('/channels', payload),
   list: (params: Record<string, unknown> = {}) => api.get<Paged<{ channel: Channel; subscribed: boolean }>>('/channels', params),
   detail: (slug: string) => api.get<{ channel: Channel; owner?: PublicUser; subscribed: boolean }>(`/channels/${slug}`),
   subscribe: (id: number) => api.post<Record<string, unknown>>(`/channels/${id}/subscribe`),

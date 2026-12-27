@@ -106,6 +106,21 @@ async function saveMail() {
 }
 const audit = ref<Array<Record<string, any>>>([])
 const official = ref<{ items: Array<Record<string, any>>; auto_follow: boolean }>({ items: [], auto_follow: true })
+const broadcast = ref({ title: '', body: '', busy: false })
+async function sendBroadcast() {
+  if (!broadcast.value.body.trim() || broadcast.value.busy) return
+  broadcast.value.busy = true
+  try {
+    const res: any = await api.post('/admin/official/broadcast', { title: broadcast.value.title, body: broadcast.value.body })
+    ui.toast(`已发送 ${res.sent} 人${res.failed ? `，失败 ${res.failed}` : ''}`, 'success')
+    broadcast.value.title = ''
+    broadcast.value.body = ''
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    broadcast.value.busy = false
+  }
+}
 const modDraft = ref<Record<string, string>>({ post: 'risk', comment: 'risk' })
 const captchaDiff = ref<'easy' | 'medium' | 'hard'>('medium')
 const loading = ref(false)
@@ -356,6 +371,16 @@ onMounted(loadTab)
               </div>
             </div>
             <p v-else class="faint" style="margin: 10px 0 0; font-size: 12px">还没有官方账号，可在上方用户列表点“设为官方”。</p>
+            <form class="broadcast" @submit.prevent="sendBroadcast">
+              <h4 style="margin: 14px 0 6px; font-size: 13px">官方群发（走私信收件箱）</h4>
+              <input v-model="broadcast.title" class="input" placeholder="标题（可空，会作为首行）" maxlength="60" />
+              <textarea v-model="broadcast.body" class="input" rows="3" placeholder="正文，发到每个成员的私信里" maxlength="1000" />
+              <div class="row" style="justify-content: flex-end">
+                <button class="btn btn--primary btn--sm" :disabled="broadcast.busy || !broadcast.body.trim()">
+                  {{ broadcast.busy ? '发送中…' : '群发' }}
+                </button>
+              </div>
+            </form>
           </section>
         </template>
 
@@ -612,6 +637,9 @@ onMounted(loadTab)
 </template>
 
 <style scoped>
+.broadcast { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.broadcast textarea { resize: vertical; }
+
 .admin__grid { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 16px; align-items: start; }
 .nav { padding: 6px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: calc(var(--header-h) + 16px); }
 .nav button { text-align: left; border: 0; background: transparent; color: var(--text-soft); padding: 9px 12px; border-radius: 9px; font-size: 13.5px; cursor: pointer; }

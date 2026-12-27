@@ -8,6 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/openforum/openforum/backend-go/internal/middleware"
 	"github.com/openforum/openforum/backend-go/internal/model"
 )
 
@@ -27,8 +28,64 @@ type ChannelInput struct {
 	Announcement string   `json:"announcement"`
 }
 
+// ChannelRequirements tells the client why the create button may be locked.
+// Channels are a distribution tool, so the instance only hands them out once an
+// account actually has an audience: 100k followers by default.
+type ChannelRequirements struct {
+	RequiredFollowers int64  `json:"required_followers"`
+	Followers         int64  `json:"followers"`
+	Allowed           bool   `json:"allowed"`
+	Staff             bool   `json:"staff"`
+	Reason            string `json:"reason,omitempty"`
+}
+
+// ChannelGateError carries the numbers so the UI can render a progress bar
+// instead of a bare "forbidden".
+type ChannelGateError struct {
+	Required  int64
+	Followers int64
+}
+
+func (e *ChannelGateError) Error() string {
+	return fmt.Sprintf("creating a channel needs %d followers, you have %d", e.Required, e.Followers)
+}
+
+// RequireChannelCreator is the single source of truth for the follower gate.
+func (s *Service) RequireChannelCreator(ctx context.Context, userID uint64) error {
+	req := s.ChannelCreateRequirements(ctx, userID)
+	if req.Allowed {
+		return nil
+	}
+	return &ChannelGateError{Required: req.RequiredFollowers, Followers: req.Followers}
+}
+
+func (s *Service) ChannelCreateRequirements(ctx context.Context, userID uint64) ChannelRequirements {
+	required := s.settingInt(ctx, "channel.create_min_followers", 100000)
+	staff := middleware.RoleRank(s.userRole(ctx, userID)) >= 5
+	var u model.User
+	followers := int64(0)
+	if err := s.DB.WithContext(ctx).Select("follower_count").Take(&u, userID).Error; err == nil {
+		followers = int64(u.FollowerCount)
+	}
+	req := ChannelRequirements{RequiredFollowers: required, Followers: followers, Staff: staff}
+	switch {
+	case staff:
+		req.Allowed, req.Reason = true, "staff"
+	case followers >= required:
+		req.Allowed = true
+	case required <= 0:
+		req.Allowed = true
+	default:
+		req.Reason = "followers"
+	}
+	return req
+}
+
 // CreateChannel creates a subscription feed owned by the caller.
 func (s *Service) CreateChannel(ctx context.Context, ownerID uint64, in ChannelInput) (*model.Channel, error) {
+	if err := s.RequireChannelCreator(ctx, ownerID); err != nil {
+		return nil, err
+	}
 	in.Name = strings.TrimSpace(in.Name)
 	if len([]rune(in.Name)) < 2 || len([]rune(in.Name)) > 48 {
 		return nil, Invalid("channel name must be 2-48 characters")
@@ -155,6 +212,16 @@ func (s *Service) DeleteChannel(ctx context.Context, actorID uint64, isAdmin boo
 	}
 	s.Audit(ctx, AuditEvent{ActorID: actorID, Action: "channel.delete", TargetType: "channel", TargetID: id})
 	return nil
+}
+
+// MyChannels lists the channels a user owns, including private ones.
+func (s *Service) MyChannels(ctx context.Context, ownerID uint64) ([]model.Channel, error) {
+	var rows []model.Channel
+	if err := s.DB.WithContext(ctx).Where("owner_id = ?", ownerID).
+		Order("subscriber_count DESC, id DESC").Limit(50).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
 }
 
 // ListChannels lists public channels by popularity.

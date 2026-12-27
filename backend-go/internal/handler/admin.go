@@ -451,6 +451,27 @@ func (h *Handler) AdminMarkOfficial(c *gin.Context) {
 }
 
 // AdminBackfillOfficial handles POST /admin/official/backfill.
+// AdminBroadcastOfficial pushes one official message into every member's inbox.
+func (h *Handler) AdminBroadcastOfficial(c *gin.Context) {
+	var in struct {
+		Title string `json:"title"`
+		Body  string `json:"body"`
+		Limit int    `json:"limit"`
+	}
+	if !h.bind(c, &in) {
+		return
+	}
+	sent, failed, err := h.Svc.BroadcastOfficial(c.Request.Context(), me(c).UserID, in.Title, in.Body, in.Limit)
+	if err != nil {
+		h.err(c, err)
+		return
+	}
+	h.Svc.Audit(c.Request.Context(), service.AuditEvent{ActorID: me(c).UserID,
+		Action: "official.broadcast", TargetType: "system",
+		Detail: fmt.Sprintf("sent=%d failed=%d", sent, failed)})
+	httpx.OK(c, gin.H{"sent": sent, "failed": failed})
+}
+
 func (h *Handler) AdminBackfillOfficial(c *gin.Context) {
 	users, links := h.Svc.BackfillOfficialFollows(c.Request.Context())
 	h.Svc.Audit(c.Request.Context(), service.AuditEvent{ActorID: me(c).UserID,

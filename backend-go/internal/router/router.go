@@ -226,6 +226,8 @@ func New(o Options) *gin.Engine {
 
 		channels := user.Group("/channels", middleware.ModuleGate(cfg, "channels"))
 		{
+			channels.GET("/requirements", h.ChannelRequirements)
+			channels.GET("/mine", h.MyChannels)
 			channels.POST("", can("channel.create"), h.CreateChannel)
 			channels.PATCH("/:id", h.UpdateChannel)
 			channels.DELETE("/:id", h.DeleteChannel)
@@ -247,6 +249,7 @@ func New(o Options) *gin.Engine {
 		mod.GET("/official", can("admin.users"), h.AdminOfficialList)
 		mod.POST("/users/:id/official", can("admin.users"), h.AdminMarkOfficial)
 		mod.POST("/official/backfill", can("admin.users"), h.AdminBackfillOfficial)
+		mod.POST("/official/broadcast", can("admin.users"), h.AdminBroadcastOfficial)
 		mod.GET("/moderation", can("report.handle"), h.ModerationQueue)
 		mod.POST("/moderation/:kind/:id", can("report.handle"), h.ReviewContent)
 		mod.GET("/certifications", can("certification.review"), h.AdminCertifications)

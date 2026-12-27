@@ -28,6 +28,12 @@ func New(svc *service.Service, cfg *config.Config) *Handler {
 	return &Handler{Svc: svc, Cfg: cfg}
 }
 
+// channelGate reports whether err is the follower gate on channel creation.
+func channelGate(err error) bool {
+	var gate *service.ChannelGateError
+	return errors.As(err, &gate)
+}
+
 // err maps service errors onto the shared envelope.
 func (h *Handler) err(c *gin.Context, err error) {
 	var v service.ErrValidation
@@ -36,6 +42,12 @@ func (h *Handler) err(c *gin.Context, err error) {
 		return
 	case errors.Is(err, service.ErrNotFound):
 		httpx.Fail(c, httpx.CodeNotFound, "resource not found")
+	case channelGate(err):
+		var gate *service.ChannelGateError
+		errors.As(err, &gate)
+		httpx.FailWithDetails(c, httpx.CodeForbidden, gate.Error(), gin.H{
+			"gate": "channel_followers", "required_followers": gate.Required, "followers": gate.Followers,
+		})
 	case errors.Is(err, service.ErrForbidden):
 		httpx.Fail(c, httpx.CodeForbidden, err.Error())
 	case errors.Is(err, service.ErrUsernameTaken):
