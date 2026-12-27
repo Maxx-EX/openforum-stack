@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import UserAvatar from '@/components/UserAvatar.vue'
-import { authApi, notificationApi, systemApi } from '@/api'
+import { authApi, notificationApi, preferencesApi, systemApi, type UserPreferences } from '@/api'
 import { api, errorMessage } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationStore } from '@/stores/notifications'
@@ -14,11 +14,14 @@ const ui = useUiStore()
 const notifications = useNotificationStore()
 const router = useRouter()
 
-const tab = ref<'profile' | 'account' | 'notifications' | 'sessions' | 'appearance'>('profile')
+const tab = ref<'profile' | 'account' | 'notifications' | 'watermark' | 'sessions' | 'appearance'>('profile')
 const saving = ref(false)
 const sessions = ref<Array<Record<string, any>>>([])
 const prefs = ref<Record<string, boolean>>({})
 const passwords = reactive({ old_password: '', new_password: '', confirm: '' })
+const watermark = ref<UserPreferences | null>(null)
+const watermarkMode = ref<'off' | 'name' | 'id'>('name')
+const watermarkBusy = ref(false)
 const sessionsBusy = ref(false)
 
 const form = reactive({
@@ -34,6 +37,27 @@ const form = reactive({
 })
 
 const profile = computed(() => auth.user)
+
+async function loadWatermark() {
+  try {
+    watermark.value = await preferencesApi.get()
+    watermarkMode.value = (watermark.value.watermark_mode as any) || 'name'
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  }
+}
+
+async function saveWatermark() {
+  watermarkBusy.value = true
+  try {
+    watermark.value = await preferencesApi.setWatermark(watermarkMode.value)
+    ui.toast('水印偏好已保存', 'success')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    watermarkBusy.value = false
+  }
+}
 
 async function loadProfile() {
   if (!auth.user) return
@@ -86,6 +110,8 @@ async function uploadAvatar(e: Event, field: 'avatar_url' | 'background_url') {
     f.append('file', file, file.name)
     f.append('kind', 'image')
     f.append('filename', file.name)
+    // Avatars and banners stay clean: a mark there would only be cropped.
+    f.append('watermark', 'off')
     const res = await api.upload<{ url: string }>('/media', f)
     form[field] = res.url
     ui.toast('图片已上传，记得保存', 'success')
@@ -159,7 +185,7 @@ const prefLabels: Record<string, string> = {
 }
 
 onMounted(async () => {
-  await Promise.allSettled([loadProfile(), loadPrefs(), loadSessions()])
+  await Promise.allSettled([loadProfile(), loadPrefs(), loadSessions(), loadWatermark()])
 })
 </script>
 
@@ -171,6 +197,7 @@ onMounted(async () => {
         <button :class="{ on: tab === 'profile' }" @click="tab = 'profile'">资料</button>
         <button :class="{ on: tab === 'account' }" @click="tab = 'account'">账号安全</button>
         <button :class="{ on: tab === 'notifications' }" @click="tab = 'notifications'">通知</button>
+        <button :class="{ on: tab === 'watermark' }" @click="tab = 'watermark'">图片水印</button>
         <button :class="{ on: tab === 'sessions' }" @click="tab = 'sessions'">登录设备</button>
         <button :class="{ on: tab === 'appearance' }" @click="tab = 'appearance'">外观</button>
       </nav>
@@ -237,6 +264,47 @@ onMounted(async () => {
           </div>
         </template>
 
+        <template v-else-if="tab === 'watermark'">
+          <h2>图片水印</h2>
+          <p class="faint" style="font-size: 13px; margin-bottom: 14px">
+            新上传的图片会在右下角烙上一枚半透明水印，浏览器下载、转发后依然在。头像与背景图默认不打水印。
+          </p>
+          <div v-if="!watermark?.supported" class="notice">
+            当前服务器找不到可用字体，水印暂不可用。请联系管理员安装中文字体，或设置 OF_WATERMARK_FONT。
+          </div>
+          <div class="col" style="gap: 10px">
+            <label class="wm-option" :class="{ on: watermarkMode === 'off' }">
+              <input v-model="watermarkMode" type="radio" value="off" />
+              <span>
+                <strong>不打水印</strong>
+                <small class="faint">原始图片，适合纯素材分享</small>
+              </span>
+            </label>
+            <label class="wm-option" :class="{ on: watermarkMode === 'name' }">
+              <input v-model="watermarkMode" type="radio" value="name" />
+              <span>
+                <strong>打作者名</strong>
+                <small class="faint">显示为 {{ watermark?.watermark_name || '© 你的昵称' }}</small>
+              </span>
+            </label>
+            <label class="wm-option" :class="{ on: watermarkMode === 'id' }">
+              <input v-model="watermarkMode" type="radio" value="id" />
+              <span>
+                <strong>打作者专属 ID</strong>
+                <small class="faint">显示为 {{ watermark?.watermark_id || 'OF-XXXXXXXX' }}，换昵称也不变</small>
+              </span>
+            </label>
+          </div>
+          <div class="wm-preview">
+            <span class="wm-preview__plate">{{ watermarkMode === 'off' ? '无水印' : watermarkMode === 'id' ? watermark?.watermark_id : watermark?.watermark_name }}</span>
+          </div>
+          <div class="row" style="margin-top: 16px">
+            <button class="btn btn--primary" :disabled="watermarkBusy || !watermark?.supported" @click="saveWatermark">
+              {{ watermarkBusy ? '保存中…' : '保存水印偏好' }}
+            </button>
+          </div>
+        </template>
+
         <template v-else-if="tab === 'sessions'">
           <div class="row row--between">
             <h2 style="margin: 0">登录设备</h2>
@@ -278,6 +346,12 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.wm-option { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; font-size: 13.5px; }
+.wm-option.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.wm-option small { display: block; margin-top: 2px; font-size: 12px; }
+.wm-preview { margin-top: 14px; height: 96px; border-radius: 12px; background: linear-gradient(135deg, #4b5563, #1f2937); position: relative; overflow: hidden; }
+.wm-preview__plate { position: absolute; right: 12px; bottom: 12px; padding: 5px 10px; border-radius: 6px; background: rgba(12, 14, 18, 0.55); color: #fff; font-size: 12px; }
+.notice { padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger); font-size: 13px; margin-bottom: 12px; }
 .settings__grid { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 14px; }
 .nav { padding: 6px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: calc(var(--header-h) + 16px); }
 .nav button { text-align: left; border: 0; background: transparent; color: var(--text-soft); padding: 10px 12px; border-radius: 9px; font-size: 13.5px; cursor: pointer; }

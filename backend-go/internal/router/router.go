@@ -92,6 +92,7 @@ func New(o Options) *gin.Engine {
 	}
 	api.GET("/auth/config", h.AuthConfig)
 	api.POST("/verification/send", middleware.RateLimit(o.Svc.Cache, 2, 10), h.SendVerificationCode)
+	api.GET("/auth/available", middleware.RateLimit(o.Svc.Cache, 10, 30), h.UsernameAvailability)
 	api.POST("/verification/verify", h.VerifyCode)
 	api.GET("/captcha", h.NewCaptcha)
 	api.POST("/captcha/solve", h.SolveCaptcha)
@@ -127,6 +128,8 @@ func New(o Options) *gin.Engine {
 	user := api.Group("", auth)
 	{
 		user.GET("/me", h.Me)
+		user.GET("/me/preferences", h.MyPreferences)
+		user.PUT("/me/preferences", h.SetPreferences)
 		user.POST("/push/subscribe", h.PushSubscribe)
 		user.DELETE("/push/subscribe", h.PushUnsubscribe)
 		user.PATCH("/me/profile", h.UpdateProfile)

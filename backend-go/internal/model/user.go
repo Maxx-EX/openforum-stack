@@ -113,6 +113,9 @@ type UserSetting struct {
 	Timezone    string `gorm:"size:64;default:UTC" json:"timezone"`
 	DMPrivacy   string `gorm:"size:16;default:everyone" json:"dm_privacy"` // everyone|followers|none
 	ShowOnline  bool   `gorm:"default:true" json:"show_online"`
+	// WatermarkMode is the author's default for new image uploads:
+	// off | name (their display name) | id (their stable site code).
+	WatermarkMode string `gorm:"size:16;default:name" json:"watermark_mode"`
 }
 
 // UserSession tracks one logged-in device. RefreshTokenHash is rotated on every

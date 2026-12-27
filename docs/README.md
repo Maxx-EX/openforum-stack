@@ -14,6 +14,7 @@
 | [BACKUP.md](BACKUP.md) / [RESTORE.md](RESTORE.md) | 备份内容与恢复流程 |
 | [UPGRADE.md](UPGRADE.md) | 升级与回滚、版本兼容 |
 | [VIDEO.md](VIDEO.md) | 上传、转码、HLS、配额 |
+| [WATERMARK.md](WATERMARK.md) | 图片水印三档模式、站点码、字体兜底 |
 | [OAUTH.md](OAUTH.md) | GitHub/Google/微信登录与账号合并 |
 | [VERIFICATION.md](VERIFICATION.md) | 邮件与短信验证码 |
 | [PLUGINS.md](PLUGINS.md) | 插件生命周期、权限、签名 |
@@ -23,4 +24,4 @@
 | [RESOURCE_REQUIREMENTS.md](RESOURCE_REQUIREMENTS.md) | 各版本资源与容量估算 |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | 常见故障与诊断 |
 
-机器可读接口定义：[../openapi.yaml](../openapi.yaml)（122 个路径、141 个操作）。
+机器可读接口定义：[../openapi.yaml](../openapi.yaml)（130 个路径）。

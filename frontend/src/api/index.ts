@@ -248,6 +248,8 @@ export const authApi = {
       invite_required: boolean
       terms_required: boolean
     }>('/auth/config'),
+  available: (username: string) =>
+    api.get<{ username: string; available: boolean; reason: string }>('/auth/available', { username }),
   register: (payload: {
     username: string
     email: string
@@ -314,6 +316,19 @@ export const userApi = {
   block: (id: number) => api.post(`/users/${id}/block`),
   unblock: (id: number) => api.del(`/users/${id}/block`),
   suggested: () => api.get<PublicUser[]>('/users/suggested'),
+}
+
+export interface UserPreferences {
+  watermark_mode: 'off' | 'name' | 'id'
+  watermark_name: string
+  watermark_id: string
+  choices: string[]
+  supported: boolean
+}
+
+export const preferencesApi = {
+  get: () => api.get<UserPreferences>('/me/preferences'),
+  setWatermark: (mode: string) => api.put<UserPreferences>('/me/preferences', { watermark_mode: mode }),
 }
 
 export const notificationApi = {

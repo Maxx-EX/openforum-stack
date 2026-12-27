@@ -38,6 +38,12 @@ func (h *Handler) err(c *gin.Context, err error) {
 		httpx.Fail(c, httpx.CodeNotFound, "resource not found")
 	case errors.Is(err, service.ErrForbidden):
 		httpx.Fail(c, httpx.CodeForbidden, err.Error())
+	case errors.Is(err, service.ErrUsernameTaken):
+		httpx.Fail(c, httpx.CodeAlreadyExists, "username is already taken")
+	case errors.Is(err, service.ErrEmailTaken):
+		httpx.Fail(c, httpx.CodeAlreadyExists, "email is already registered")
+	case errors.Is(err, service.ErrPhoneTaken):
+		httpx.Fail(c, httpx.CodeAlreadyExists, "phone number is already registered")
 	case errors.Is(err, service.ErrConflict):
 		httpx.Fail(c, httpx.CodeConflict, err.Error())
 	case errors.Is(err, service.ErrNotConfigured):

@@ -32,6 +32,45 @@ const config = reactive({
   password_min_length: 8,
 })
 
+const usernameState = ref<'idle' | 'checking' | 'ok' | 'bad'>('idle')
+const usernameReason = ref('')
+let usernameTimer: number | null = null
+
+const reasonText: Record<string, string> = {
+  too_short: '用户名至少 3 位',
+  too_long: '用户名最多 32 位',
+  invalid_characters: '只能用字母、数字和下划线',
+  reserved: '这个用户名保留给站方，换一个吧',
+  taken: '这个用户名已经被占用了，换一个吧',
+}
+
+/** Inline check so the red line points at the field instead of a generic error. */
+async function checkUsername() {
+  const name = username.value.trim()
+  usernameState.value = 'idle'
+  usernameReason.value = ''
+  if (name.length < 3) return
+  usernameState.value = 'checking'
+  try {
+    const res = await authApi.available(name)
+    if (res.available) {
+      usernameState.value = 'ok'
+    } else {
+      usernameState.value = 'bad'
+      usernameReason.value = reasonText[res.reason] || '这个用户名不可用'
+    }
+  } catch {
+    usernameState.value = 'idle'
+  }
+}
+
+function onUsernameInput() {
+  usernameState.value = 'idle'
+  usernameReason.value = ''
+  if (usernameTimer) window.clearTimeout(usernameTimer)
+  usernameTimer = window.setTimeout(checkUsername, 450)
+}
+
 const sending = ref(false)
 const cooldown = ref(0)
 const devCode = ref('')
@@ -121,6 +160,10 @@ async function submit() {
     error.value = '用户名至少 3 位'
     return
   }
+  if (usernameState.value === 'bad') {
+    error.value = usernameReason.value
+    return
+  }
   if (password.value.length < config.password_min_length) {
     error.value = `密码至少 ${config.password_min_length} 位`
     return
@@ -145,9 +188,30 @@ async function submit() {
     ui.toast('注册成功，欢迎加入', 'success')
     router.replace('/')
   } catch (e) {
-    error.value = errorMessage(e)
+    error.value = friendlyError(e)
     await captchaRef.value?.refresh()
+    if (error.value.includes('用户名')) await checkUsername()
   }
+}
+
+/**
+ * Mirror the server's registration errors in Chinese. Before this, a taken
+ * username surfaced as an English technical line in red ("conflict" / a raw
+ * unique-constraint message), which looked like a bug to the user.
+ */
+function friendlyError(e: unknown): string {
+  const err = e as { code?: number; message?: string }
+  const msg = (err?.message || '').toLowerCase()
+  if (err?.code === 40902 || msg.includes('username is already taken')) return '这个用户名已经被占用了，换一个吧'
+  if (msg.includes('email is already registered')) return '这个邮箱已经注册过了，直接登录吧'
+  if (msg.includes('phone number is already registered')) return '这个手机号已经注册过了'
+  if (msg.includes('username is reserved')) return '这个用户名保留给站方，换一个吧'
+  if (err?.code === 40003) return '请先完成人机验证再提交'
+  if (msg.includes('invalid or expired captcha')) return '人机验证已过期，请重新验证'
+  if (msg.includes('code is invalid') || msg.includes('verification code')) return '邮箱验证码不正确或已过期'
+  if (msg.includes('password')) return '密码强度不够：至少 8 位，建议字母加数字'
+  if (msg.includes('registration is currently disabled')) return '本站当前关闭了注册'
+  return errorMessage(e)
 }
 </script>
 
@@ -171,7 +235,19 @@ async function submit() {
         <form @submit.prevent="submit">
           <div class="field">
             <label for="u">用户名</label>
-            <input id="u" v-model="username" class="input" autocomplete="username" placeholder="3-32 位字母、数字或下划线" required />
+            <input
+              id="u"
+              v-model="username"
+              class="input"
+              autocomplete="username"
+              placeholder="3-32 位字母、数字或下划线"
+              required
+              @input="onUsernameInput"
+              @blur="checkUsername"
+            />
+            <p v-if="usernameState === 'checking'" class="faint hint">正在检查用户名…</p>
+            <p v-else-if="usernameState === 'ok'" class="hint hint--ok">这个用户名可以用</p>
+            <p v-else-if="usernameState === 'bad'" class="hint hint--bad">{{ usernameReason }}</p>
           </div>
           <div class="field">
             <label for="e">邮箱</label>
@@ -245,6 +321,9 @@ async function submit() {
 .auth__alt { text-align: center; margin-top: 18px; font-size: 13.5px; }
 .link { color: var(--accent); font-weight: 600; }
 .err { color: var(--danger); font-size: 13px; margin: 0 0 10px; }
+.hint { font-size: 12px; margin: 5px 0 0; }
+.hint--ok { color: var(--accent-2, #22c55e); }
+.hint--bad { color: var(--danger); }
 @media (max-width: 900px) {
   .auth { grid-template-columns: 1fr; }
   .auth__art { display: none; }

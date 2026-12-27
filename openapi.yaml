@@ -990,6 +990,72 @@ paths:
           application/json:
             schema:
               type: object
+  /me/preferences:
+    get:
+      tags:
+      - account
+      operationId: get_me_preferences
+      summary: 读取当前用户偏好（图片水印）
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+    put:
+      tags:
+      - account
+      operationId: put_me_preferences
+      summary: 更新当前用户偏好（watermark_mode 取 off / name / id）
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                watermark_mode:
+                  type: string
+                  enum: [off, name, id]
+  /auth/available:
+    get:
+      tags:
+      - auth
+      operationId: get_auth_available
+      summary: 注册前检查用户名是否可用
+      parameters:
+      - name: username
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 成功（data.available / data.reason）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '429':
+          $ref: '#/components/responses/Error'
   /auth/config:
     get:
       tags:
@@ -2565,7 +2631,7 @@ paths:
       tags:
       - content
       operationId: post_media
-      summary: POST /media
+      summary: POST /media multipart 上传，可带 watermark 字段覆盖偏好
       responses:
         '200':
           description: 成功
@@ -2584,11 +2650,25 @@ paths:
       security:
       - bearerAuth: []
       requestBody:
-        required: false
+        required: true
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                kind:
+                  type: string
+                  enum: [image, video, audio, file]
+                filename:
+                  type: string
+                watermark:
+                  type: string
+                  enum: [off, name, id]
+                  description: 覆盖账号的水印偏好；缺省用 /me/preferences 的值
   /messages/{id}:
     delete:
       tags:

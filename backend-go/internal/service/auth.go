@@ -111,10 +111,14 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, ip, ua, device
 		return nil, Invalid("email or phone is required")
 	}
 
-	dupe := countRows(s.DB, &model.User{}, "username = ? OR (email IS NOT NULL AND email = ?) OR (phone IS NOT NULL AND phone = ?)",
-		in.Username, strOrNil(emailPtr), strOrNil(phonePtr))
-	if dupe > 0 {
-		return nil, ErrConflict
+	if countRows(s.DB, &model.User{}, "username = ?", in.Username) > 0 {
+		return nil, ErrUsernameTaken
+	}
+	if emailPtr != nil && countRows(s.DB, &model.User{}, "email = ?", *emailPtr) > 0 {
+		return nil, ErrEmailTaken
+	}
+	if phonePtr != nil && countRows(s.DB, &model.User{}, "phone = ?", *phonePtr) > 0 {
+		return nil, ErrPhoneTaken
 	}
 
 	// When the instance mandates email verification, the code is not optional.
@@ -643,3 +647,32 @@ func (s *Service) PublicUserByID(ctx context.Context, userID, viewerID uint64) (
 	}
 	return pu, nil
 }
+
+// UsernameAvailability answers the registration form's inline check. It never
+// reveals more than the caller could learn by submitting the form.
+func (s *Service) UsernameAvailability(ctx context.Context, username string) (bool, string) {
+	username = strings.TrimSpace(username)
+	if len([]rune(username)) < 3 {
+		return false, "too_short"
+	}
+	if len([]rune(username)) > 32 {
+		return false, "too_long"
+	}
+	if !usernameRe.MatchString(username) {
+		return false, "invalid_characters"
+	}
+	lower := strings.ToLower(username)
+	reserved := map[string]bool{"admin": true, "root": true, "system": true, "openforum": true, "support": true}
+	if reserved[lower] && countRows(s.DB, &model.User{}, "") > 0 {
+		return false, "reserved"
+	}
+	var n int64
+	s.DB.WithContext(ctx).Model(&model.User{}).Where("LOWER(username) = ?", lower).Count(&n)
+	if n > 0 {
+		return false, "taken"
+	}
+	return true, ""
+}
+
+// UsernameAvailableHandler is wired from the router; kept here so the service
+// owns the rules and the handler stays thin.

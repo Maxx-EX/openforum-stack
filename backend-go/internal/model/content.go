@@ -297,15 +297,18 @@ type Report struct {
 // MediaObject records one uploaded file.
 type MediaObject struct {
 	Base
-	OwnerID  uint64 `gorm:"index" json:"owner_id"`
-	Key      string `gorm:"size:512;uniqueIndex" json:"key"`
-	Bucket   string `gorm:"size:64" json:"bucket"`
-	Mime     string `gorm:"size:128" json:"mime"`
-	Size     int64  `json:"size"`
-	SHA256   string `gorm:"size:64;index" json:"sha256"`
-	Kind     string `gorm:"size:16;index" json:"kind"` // image|video|file|cert
-	Public   bool   `gorm:"default:true" json:"public"`
-	RefCount int    `gorm:"default:0" json:"ref_count"`
+	OwnerID uint64 `gorm:"index" json:"owner_id"`
+	Key     string `gorm:"size:512;uniqueIndex" json:"key"`
+	Bucket  string `gorm:"size:64" json:"bucket"`
+	Mime    string `gorm:"size:128" json:"mime"`
+	Size    int64  `json:"size"`
+	SHA256  string `gorm:"size:64;index" json:"sha256"`
+	Kind    string `gorm:"size:16;index" json:"kind"` // image|video|file|cert
+	Public  bool   `gorm:"default:true" json:"public"`
+	// Watermark records which mark was baked in, so support can explain a
+	// visible plate without guessing. Empty means none.
+	Watermark string `gorm:"size:16" json:"watermark"`
+	RefCount  int    `gorm:"default:0" json:"ref_count"`
 }
 
 // UploadSession tracks a chunked upload for resumability.

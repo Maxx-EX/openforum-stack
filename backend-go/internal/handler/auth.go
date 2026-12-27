@@ -307,3 +307,10 @@ func (h *Handler) OAuthAccounts(c *gin.Context) {
 	}
 	httpx.OK(c, rows)
 }
+
+// UsernameAvailability handles GET /auth/available.
+func (h *Handler) UsernameAvailability(c *gin.Context) {
+	name := c.Query("username")
+	ok, reason := h.Svc.UsernameAvailability(c.Request.Context(), name)
+	httpx.OK(c, gin.H{"username": name, "available": ok, "reason": reason})
+}

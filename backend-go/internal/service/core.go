@@ -131,6 +131,14 @@ var (
 // ErrConflict means a uniqueness or state conflict.
 var ErrConflict = errors.New("conflict")
 
+// Registration conflicts are split so the client can point at the right field
+// instead of showing a generic "conflict" line in red.
+var (
+	ErrUsernameTaken = errors.New("username is already taken")
+	ErrEmailTaken    = errors.New("email is already registered")
+	ErrPhoneTaken    = errors.New("phone number is already registered")
+)
+
 // ErrValidation wraps input validation failures.
 type ErrValidation struct{ Msg string }
 

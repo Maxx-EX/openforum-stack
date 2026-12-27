@@ -344,7 +344,7 @@ func (h *Handler) UploadMedia(c *gin.Context) {
 	}
 	kind := c.DefaultPostForm("kind", "")
 	res, err := h.Svc.UploadMedia(c.Request.Context(), me(c).UserID, kind,
-		c.PostForm("filename"), mime, size, r)
+		c.PostForm("filename"), mime, size, r, c.PostForm("watermark"))
 	if err != nil {
 		h.err(c, err)
 		return
@@ -435,4 +435,34 @@ func (h *Handler) CreateReport(c *gin.Context) {
 		return
 	}
 	httpx.Created(c, r)
+}
+
+// MyPreferences handles GET /me/preferences.
+func (h *Handler) MyPreferences(c *gin.Context) {
+	prefs, err := h.Svc.GetUserPreferences(c.Request.Context(), me(c).UserID)
+	if err != nil {
+		h.err(c, err)
+		return
+	}
+	httpx.OK(c, prefs)
+}
+
+// SetPreferences handles PUT /me/preferences.
+func (h *Handler) SetPreferences(c *gin.Context) {
+	var in struct {
+		WatermarkMode string `json:"watermark_mode"`
+	}
+	if !h.bind(c, &in) {
+		return
+	}
+	if err := h.Svc.SetWatermarkMode(c.Request.Context(), me(c).UserID, in.WatermarkMode); err != nil {
+		h.err(c, err)
+		return
+	}
+	prefs, err := h.Svc.GetUserPreferences(c.Request.Context(), me(c).UserID)
+	if err != nil {
+		h.err(c, err)
+		return
+	}
+	httpx.OK(c, prefs)
 }
