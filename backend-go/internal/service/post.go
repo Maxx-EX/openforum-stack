@@ -586,6 +586,71 @@ func (s *Service) ListPosts(ctx context.Context, viewerID uint64, q PostQuery) (
 	return views, slicePage(q.Page, q.Size, total), nil
 }
 
+// TagPreference is one row of a member's tag settings.
+type TagPreference struct {
+	Tag       string `json:"tag"`
+	Following bool   `json:"following"`
+	Muted     bool   `json:"muted"`
+}
+
+// TagPreferences returns every tag the member follows or mutes.
+func (s *Service) TagPreferences(ctx context.Context, userID uint64) ([]TagPreference, error) {
+	out := []TagPreference{}
+	if userID == 0 {
+		return out, nil
+	}
+	var rows []model.TagFollow
+	if err := s.DB.WithContext(ctx).Where("user_id = ?", userID).
+		Order("tag ASC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out = append(out, TagPreference{Tag: r.Tag, Following: r.Following, Muted: r.Muted})
+	}
+	return out, nil
+}
+
+// SetTagPreference upserts follow/mute flags for one tag. An empty tag or an
+// over-long tag is rejected instead of silently written, and a row that ends up
+// with both flags off is deleted so the table does not grow with dead records.
+func (s *Service) SetTagPreference(ctx context.Context, userID uint64, tag string, following, muted bool) error {
+	if userID == 0 {
+		return ErrForbidden
+	}
+	tag = strings.TrimSpace(strings.TrimPrefix(tag, "#"))
+	if tag == "" || len([]rune(tag)) > 48 {
+		return Invalid("标签名不能为空且不超过 48 个字")
+	}
+	return s.tx(ctx, func(tx *gorm.DB) error {
+		var row model.TagFollow
+		err := tx.Where("user_id = ? AND tag = ?", userID, tag).Take(&row).Error
+		if err != nil && err != gorm.ErrRecordNotFound {
+			return err
+		}
+		if !following && !muted {
+			if err == nil {
+				return tx.Delete(&row).Error
+			}
+			return nil
+		}
+		if err == gorm.ErrRecordNotFound {
+			return tx.Create(&model.TagFollow{UserID: userID, Tag: tag, Following: following, Muted: muted}).Error
+		}
+		return tx.Model(&row).Updates(map[string]interface{}{"following": following, "muted": muted}).Error
+	})
+}
+
+// MutedTags is the muted-tag list used to filter feeds.
+func (s *Service) MutedTags(ctx context.Context, userID uint64) []string {
+	if userID == 0 {
+		return nil
+	}
+	var tags []string
+	s.DB.WithContext(ctx).Model(&model.TagFollow{}).
+		Where("user_id = ? AND muted = ?", userID, true).Limit(50).Pluck("tag", &tags)
+	return tags
+}
+
 // TrendingTags returns the most used tags.
 func (s *Service) TrendingTags(ctx context.Context, limit int) ([]model.Tag, error) {
 	if limit <= 0 || limit > 50 {

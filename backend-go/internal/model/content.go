@@ -56,6 +56,17 @@ type Tag struct {
 	UseCount int64  `gorm:"default:0" json:"use_count"`
 }
 
+// TagFollow is a member's relationship with a tag: followed tags can be shown
+// as shortcuts, muted tags are removed from the personalised feed. One row per
+// user+tag, so follow and mute are two flags on the same record.
+type TagFollow struct {
+	Base
+	UserID    uint64 `gorm:"uniqueIndex:idx_tagfollow_user_tag;not null" json:"user_id"`
+	Tag       string `gorm:"size:48;uniqueIndex:idx_tagfollow_user_tag;not null" json:"tag"`
+	Following bool   `gorm:"default:true" json:"following"`
+	Muted     bool   `gorm:"default:false" json:"muted"`
+}
+
 // Post is a forum thread. LikeCount / CommentCount are denormalised counters
 // maintained inside the same transaction as the write.
 type Post struct {

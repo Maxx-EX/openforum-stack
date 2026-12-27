@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import { errorMessage } from '@/api/http'
@@ -24,6 +24,71 @@ const reports = ref<Array<Record<string, any>>>([])
 const certs = ref<Array<Record<string, any>>>([])
 const note = ref('')
 const busyId = ref('')
+const selected = ref<string[]>([])
+const cursor = ref(0)
+const batching = ref(false)
+
+type Item = { kind: 'post' | 'comment'; id: number }
+const queueItems = computed<Item[]>(() => [
+  ...(pending.value.posts || []).map((p: any) => ({ kind: 'post' as const, id: p.id })),
+  ...(pending.value.comments || []).map((c: any) => ({ kind: 'comment' as const, id: c.id })),
+])
+const allSelected = computed(() => queueItems.value.length > 0 && selected.value.length === queueItems.value.length)
+
+function keyOf(kind: string, id: number) {
+  return `${kind}-${id}`
+}
+function selectAll() {
+  selected.value = allSelected.value ? [] : queueItems.value.map((i) => keyOf(i.kind, i.id))
+}
+function toggleSelect(kind: string, id: number) {
+  const k = keyOf(kind, id)
+  selected.value = selected.value.includes(k) ? selected.value.filter((x) => x !== k) : [...selected.value, k]
+}
+function moveCursor(delta: number) {
+  const n = queueItems.value.length
+  if (!n) return
+  cursor.value = Math.min(n - 1, Math.max(0, cursor.value + delta))
+  document.getElementById(`mod-item-${cursor.value}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+}
+async function batch(approve: boolean) {
+  if (!selected.value.length || batching.value) return
+  batching.value = true
+  const targets = queueItems.value.filter((i) => selected.value.includes(keyOf(i.kind, i.id)))
+  let ok = 0
+  for (const t of targets) {
+    try {
+      await api.post(`/admin/moderation/${t.kind}/${t.id}`, { approve, note: note.value.trim() })
+      const key = t.kind === 'post' ? 'posts' : 'comments'
+      if (t.kind === 'post') pending.value.posts = pending.value.posts.filter((x: any) => x.id !== t.id)
+      else pending.value.comments = pending.value.comments.filter((x: any) => x.id !== t.id)
+      pending.value.counts[key] = Math.max(0, (pending.value.counts[key] || 1) - 1)
+      ok++
+    } catch (e) {
+      ui.toast(errorMessage(e), 'error')
+    }
+  }
+  selected.value = []
+  batching.value = false
+  if (ok) ui.toast(approve ? `已通过 ${ok} 条` : `已驳回 ${ok} 条`, 'success')
+}
+function onKey(e: KeyboardEvent) {
+  if (tab.value !== 'queue') return
+  const el = e.target as HTMLElement | null
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return
+  if (e.key === 'j') { e.preventDefault(); moveCursor(1) }
+  else if (e.key === 'k') { e.preventDefault(); moveCursor(-1) }
+  else if (e.key === 'x') {
+    const it = queueItems.value[cursor.value]
+    if (it) { e.preventDefault(); toggleSelect(it.kind, it.id) }
+  } else if (e.key === 'a') {
+    const it = queueItems.value[cursor.value]
+    if (it) { e.preventDefault(); review(it.kind, it.id, true) }
+  } else if (e.key === 'r') {
+    const it = queueItems.value[cursor.value]
+    if (it) { e.preventDefault(); review(it.kind, it.id, false) }
+  }
+}
 
 const tabs = computed(() =>
   [
@@ -35,6 +100,8 @@ const tabs = computed(() =>
 
 async function load() {
   loading.value = true
+  selected.value = []
+  cursor.value = 0
   try {
     if (tab.value === 'queue') {
       pending.value = await api.get('/admin/moderation', { page: 1, page_size: 30 })
@@ -99,7 +166,11 @@ async function reviewCert(id: number, approve: boolean) {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  window.addEventListener('keydown', onKey)
+})
+onUnmounted(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <template>
@@ -124,12 +195,28 @@ onMounted(load)
     <div v-if="loading" class="card card--pad faint">加载中…</div>
 
     <template v-else-if="tab === 'queue'">
+      <div class="bulk">
+        <label class="bulk__all"><input type="checkbox" :checked="allSelected" @change="selectAll" /> 全选（{{ selected.length }}/{{ queueItems.length }}）</label>
+        <button class="btn btn--sm btn--primary" :disabled="!selected.length || batching" @click="batch(true)">批量通过</button>
+        <button class="btn btn--sm btn--danger" :disabled="!selected.length || batching" @click="batch(false)">批量驳回</button>
+        <span class="faint bulk__hint">快捷键：J/K 切换 · A 通过 · R 驳回 · X 勾选</span>
+      </div>
       <h3 class="sec">待审帖子</h3>
       <EmptyState v-if="!pending.posts?.length" title="没有待审帖子" />
       <div v-else class="col" style="gap: 10px">
-        <article v-for="p in pending.posts" :key="p.id" class="card card--pad">
+        <article
+          v-for="(p, idx) in pending.posts"
+          :id="`mod-item-${idx}`"
+          :key="p.id"
+          class="card card--pad"
+          :class="{ on: cursor === idx }"
+          @click="cursor = idx"
+        >
           <div class="row row--between" style="gap: 8px; flex-wrap: wrap">
-            <strong>{{ p.title }}</strong>
+            <span class="row" style="gap: 8px">
+              <input type="checkbox" :checked="selected.includes(keyOf('post', p.id))" @click.stop="toggleSelect('post', p.id)" />
+              <strong>{{ p.title }}</strong>
+            </span>
             <span class="faint" style="font-size: 12px">#{{ p.id }} · 作者 {{ p.author_id }} · {{ formatDate(p.created_at) }}</span>
           </div>
           <p class="muted" style="font-size: 13.5px; margin: 8px 0">{{ p.summary || p.content_text || '（无正文）' }}</p>
@@ -144,8 +231,18 @@ onMounted(load)
       <h3 class="sec">待审评论</h3>
       <EmptyState v-if="!pending.comments?.length" title="没有待审评论" />
       <div v-else class="col" style="gap: 8px">
-        <article v-for="c in pending.comments" :key="c.id" class="card card--pad">
-          <p class="faint" style="font-size: 12px; margin: 0 0 6px">#{{ c.id }} · 帖子 {{ c.post_id }} · 作者 {{ c.author_id }}</p>
+        <article
+          v-for="(c, cidx) in pending.comments"
+          :id="`mod-item-${(pending.posts?.length || 0) + cidx}`"
+          :key="c.id"
+          class="card card--pad"
+          :class="{ on: cursor === (pending.posts?.length || 0) + cidx }"
+          @click="cursor = (pending.posts?.length || 0) + cidx"
+        >
+          <div class="row" style="gap: 8px; margin-bottom: 6px">
+            <input type="checkbox" :checked="selected.includes(keyOf('comment', c.id))" @click.stop="toggleSelect('comment', c.id)" />
+            <p class="faint" style="font-size: 12px; margin: 0">#{{ c.id }} · 帖子 {{ c.post_id }} · 作者 {{ c.author_id }}</p>
+          </div>
           <p style="margin: 0 0 8px; font-size: 13.5px">{{ c.body || c.content }}</p>
           <div class="row">
             <button class="btn btn--sm btn--primary" :disabled="busyId === `comment-${c.id}`" @click="review('comment', c.id, true)">通过</button>
@@ -201,6 +298,10 @@ onMounted(load)
 .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--bg-soft); margin: 14px 0; }
 .seg button { border: 0; background: transparent; color: var(--text-soft); padding: 6px 14px; border-radius: 999px; font-size: 13px; cursor: pointer; }
 .seg button.on { background: var(--bg-elev); color: var(--text); }
+.bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.bulk__all { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-soft); }
+.bulk__hint { font-size: 11.5px; margin-left: auto; }
+.card.on { outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
 .note { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; font-size: 12.5px; }
 .sec { margin: 18px 0 10px; font-size: 14px; }
 </style>

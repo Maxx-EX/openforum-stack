@@ -371,6 +371,28 @@ func orbitSVG(target int, seed int64) string {
 			x1, y1, rad, rad, large, x2, y2, 0.25+r.Float64()*0.3, 1.2+r.Float64()*1.4)
 	}
 
+	// Extra interference: thin arcs and debris between the hub and the tick
+	// ring. They never overlap the notch wedge, so the answer stays readable.
+	for i := 0; i < 3; i++ {
+		rad := 66 + r.Float64()*26
+		start := r.Intn(360)
+		sweep := 30 + r.Intn(70)
+		a1 := float64(start) * math.Pi / 180
+		a2 := float64(start+sweep) * math.Pi / 180
+		x1 := 120 + rad*math.Cos(a1)
+		y1 := 120 + rad*math.Sin(a1)
+		x2 := 120 + rad*math.Cos(a2)
+		y2 := 120 + rad*math.Sin(a2)
+		fmt.Fprintf(&b, `<path d="M%.2f %.2f A%.1f %.1f 0 0 1 %.2f %.2f" fill="none" stroke="hsl(%d,60%%,80%%)" stroke-opacity="%.2f" stroke-width="%.1f"/>`,
+			x1, y1, rad, rad, x2, y2, hue+20, 0.14+r.Float64()*0.14, 0.8+r.Float64()*0.6)
+	}
+	for i := 0; i < 14; i++ {
+		ang := r.Float64() * 2 * math.Pi
+		rad := 40 + r.Float64()*68
+		fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="%.1f" fill="hsl(%d,60%%,82%%)" opacity="%.2f"/>`,
+			120+rad*math.Cos(ang), 120+rad*math.Sin(ang), 0.5+r.Float64()*0.9, hue, 0.10+r.Float64()*0.18)
+	}
+
 	// The notch: a bright wedge cut out of the ring at the target angle.
 	fmt.Fprintf(&b, `<g transform="rotate(%d 120 120)">`, target)
 	b.WriteString(`<path d="M120 8 L112 22 L128 22 Z" fill="#ffffff" fill-opacity="0.92"/>`)

@@ -129,6 +129,8 @@ func New(o Options) *gin.Engine {
 	{
 		user.GET("/me", h.Me)
 		user.GET("/me/preferences", h.MyPreferences)
+		user.GET("/me/tag-preferences", h.TagPreferences)
+		user.POST("/me/tag-preferences", h.SetTagPreference)
 		user.PUT("/me/preferences", h.SetPreferences)
 		user.POST("/push/subscribe", h.PushSubscribe)
 		user.DELETE("/push/subscribe", h.PushUnsubscribe)

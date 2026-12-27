@@ -439,6 +439,9 @@ func (s *Service) Feed(ctx context.Context, viewerID uint64, kind string, page, 
 		db := s.DB.WithContext(ctx).Model(&model.Post{}).
 			Where("author_id IN ? AND status = ?", ids, model.PostPublished).
 			Where("visibility IN ?", []string{model.VisPublic, model.VisFollowers})
+		for _, tag := range s.MutedTags(ctx, viewerID) {
+			db = db.Where("tags NOT LIKE ?", "%"+tag+"%")
+		}
 		var total int64
 		db.Count(&total)
 		var posts []model.Post
@@ -474,11 +477,19 @@ func (s *Service) recommendedFeed(ctx context.Context, viewerID uint64, page, si
 	if err != nil {
 		return nil, nil, err
 	}
+	muted := map[string]bool{}
+	for _, tag := range s.MutedTags(ctx, viewerID) {
+		muted[tag] = true
+	}
 	filtered := make([]model.Post, 0, len(candidates))
 	for _, p := range candidates {
-		if !blocked[p.AuthorID] {
-			filtered = append(filtered, p)
+		if blocked[p.AuthorID] {
+			continue
 		}
+		if len(muted) > 0 && postHasMutedTag(p.Tags, muted) {
+			continue
+		}
+		filtered = append(filtered, p)
 	}
 	sortByScore(filtered)
 	start := (page - 1) * size
@@ -512,4 +523,23 @@ func (s *Service) SuggestedUsers(ctx context.Context, viewerID uint64, limit int
 		return nil, err
 	}
 	return s.usersByIDs(ctx, ids, viewerID)
+}
+
+// postHasMutedTag reports whether a post carries any muted tag. Tags are stored
+// as a JSON array in one column, so this is a decoded containment check rather
+// than a LIKE that could match a substring of another tag.
+func postHasMutedTag(raw string, muted map[string]bool) bool {
+	if raw == "" || len(muted) == 0 {
+		return false
+	}
+	var tags []string
+	if err := json.Unmarshal([]byte(raw), &tags); err != nil {
+		return false
+	}
+	for _, t := range tags {
+		if muted[t] {
+			return true
+		}
+	}
+	return false
 }

@@ -307,6 +307,18 @@ export const contentApi = {
   suggest: (q: string) => api.get<string[]>('/search/suggest', { q }),
 }
 
+export interface TagPreference {
+  tag: string
+  following: boolean
+  muted: boolean
+}
+
+export const tagApi = {
+  preferences: () => api.get<TagPreference[]>('/me/tag-preferences'),
+  set: (tag: string, following: boolean, muted: boolean) =>
+    api.post<TagPreference[]>('/me/tag-preferences', { tag, following, muted }),
+}
+
 export const userApi = {
   profile: (id: string | number) => api.get<PublicUser & Record<string, unknown>>(`/users/${id}`),
   follow: (id: number) => api.post<{ following: boolean; pending?: boolean }>(`/users/${id}/follow`),

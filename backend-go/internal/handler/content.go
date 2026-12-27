@@ -161,6 +161,34 @@ func (h *Handler) Feed(c *gin.Context) {
 	httpx.OK(c, gin.H{"items": items, "page": meta})
 }
 
+// TagPreferences handles GET /me/tag-preferences.
+func (h *Handler) TagPreferences(c *gin.Context) {
+	rows, err := h.Svc.TagPreferences(c.Request.Context(), me(c).UserID)
+	if err != nil {
+		h.err(c, err)
+		return
+	}
+	httpx.OK(c, rows)
+}
+
+// SetTagPreference handles POST /me/tag-preferences.
+func (h *Handler) SetTagPreference(c *gin.Context) {
+	var in struct {
+		Tag       string `json:"tag"`
+		Following bool   `json:"following"`
+		Muted     bool   `json:"muted"`
+	}
+	if !h.bind(c, &in) {
+		return
+	}
+	if err := h.Svc.SetTagPreference(c.Request.Context(), me(c).UserID, in.Tag, in.Following, in.Muted); err != nil {
+		h.err(c, err)
+		return
+	}
+	rows, _ := h.Svc.TagPreferences(c.Request.Context(), me(c).UserID)
+	httpx.OK(c, rows)
+}
+
 // TrendingTags handles GET /tags/trending.
 func (h *Handler) TrendingTags(c *gin.Context) {
 	rows, err := h.Svc.TrendingTags(c.Request.Context(), queryInt(c, "limit", 20))

@@ -10,7 +10,7 @@ func AllModels() []interface{} {
 		// social graph
 		&Follow{}, &FollowRequest{}, &Block{}, &ProfileVisit{},
 		// content
-		&Category{}, &CategoryModerator{}, &CategorySubscription{}, &Tag{},
+		&Category{}, &CategoryModerator{}, &CategorySubscription{}, &Tag{}, &TagFollow{},
 		&Post{}, &PostLike{}, &PostFavorite{}, &Comment{}, &CommentLike{},
 		&Video{}, &VideoFile{}, &VideoTranscode{}, &VideoLike{}, &VideoPlayRecord{},
 		&Channel{}, &ChannelSubscription{},
