@@ -84,6 +84,9 @@ func SecurityHeaders(isDev bool) gin.HandlerFunc {
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		h.Set("Permissions-Policy", "geolocation=(self), microphone=(), camera=()")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-site")
+		h.Set("X-Permitted-Cross-Domain-Policies", "none")
+		h.Set("X-DNS-Prefetch-Control", "off")
 		if !isDev {
 			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}

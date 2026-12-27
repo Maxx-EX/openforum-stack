@@ -54,7 +54,21 @@ else c_bad "modules" "$M"; fi
 
 if [ "$INSTALLED" != "true" ]; then
   echo "== site not installed yet: skipping authenticated checks"
-  echo "== passed $PASS, failed $FAIL"
+  # Verification catalogue and the live security baseline must both be reachable.
+CAT=$(req GET /api/v1/certification/types)
+if [ "$(code_of "$CAT")" = "0" ] && printf '%s' "$CAT" | grep -q '"realname_provider"'; then
+  c_ok "certification catalogue"
+  printf '%s' "$CAT" | grep -q 'verified.doctor\|"code":"doctor"' && c_ok "catalogue has professional types" || c_bad "catalogue missing types" "$CAT"
+else
+  c_bad "certification catalogue" "$CAT"
+fi
+
+# Security headers must be present on API responses (nosniff + frame deny).
+HDR=$(curl -s -D - -o /dev/null "$BASE/api/v1/settings")
+printf '%s' "$HDR" | grep -qi 'x-content-type-options: nosniff' && c_ok "nosniff header" || c_bad "nosniff header" "$HDR"
+printf '%s' "$HDR" | grep -qi 'x-frame-options: DENY' && c_ok "frame-ancestors header" || c_bad "frame header" "$HDR"
+
+echo "== passed $PASS, failed $FAIL"
   [ "$FAIL" -eq 0 ]
   exit $?
 fi
@@ -107,6 +121,20 @@ for KIND in glyph orbit; do
     c_bad "captcha $KIND" "$CAP"
   fi
 done
+
+# Verification catalogue and the live security baseline must both be reachable.
+CAT=$(req GET /api/v1/certification/types)
+if [ "$(code_of "$CAT")" = "0" ] && printf '%s' "$CAT" | grep -q '"realname_provider"'; then
+  c_ok "certification catalogue"
+  printf '%s' "$CAT" | grep -q 'verified.doctor\|"code":"doctor"' && c_ok "catalogue has professional types" || c_bad "catalogue missing types" "$CAT"
+else
+  c_bad "certification catalogue" "$CAT"
+fi
+
+# Security headers must be present on API responses (nosniff + frame deny).
+HDR=$(curl -s -D - -o /dev/null "$BASE/api/v1/settings")
+printf '%s' "$HDR" | grep -qi 'x-content-type-options: nosniff' && c_ok "nosniff header" || c_bad "nosniff header" "$HDR"
+printf '%s' "$HDR" | grep -qi 'x-frame-options: DENY' && c_ok "frame-ancestors header" || c_bad "frame header" "$HDR"
 
 echo "== passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

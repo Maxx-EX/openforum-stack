@@ -7,6 +7,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/openforum/openforum/backend-go/internal/httpx"
+	"github.com/openforum/openforum/backend-go/internal/middleware"
+	"github.com/openforum/openforum/backend-go/internal/model"
 	"github.com/openforum/openforum/backend-go/internal/service"
 )
 
@@ -23,8 +25,14 @@ func (h *Handler) AdminDashboard(c *gin.Context) {
 // AdminUsers handles GET /admin/users.
 func (h *Handler) AdminUsers(c *gin.Context) {
 	page, size := paging(c)
+	// Moderators see masked addresses; revealing needs a full admin.
+	reveal := queryBool(c, "reveal") && middleware.RoleRank(me(c).Role) >= middleware.RoleRank(model.RoleAdmin)
 	rows, meta, err := h.Svc.AdminListUsers(c.Request.Context(), c.Query("q"),
-		c.Query("status"), c.Query("role"), page, size)
+		c.Query("status"), c.Query("role"), page, size, !reveal)
+	if reveal {
+		h.Svc.Audit(c.Request.Context(), service.AuditEvent{ActorID: me(c).UserID,
+			Action: "admin.users.reveal", TargetType: "user", Detail: c.Query("q")})
+	}
 	if err != nil {
 		h.err(c, err)
 		return
@@ -99,6 +107,11 @@ func (h *Handler) AdminSettings(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, rows)
+}
+
+// AdminSecurityChecklist handles GET /admin/security/checklist.
+func (h *Handler) AdminSecurityChecklist(c *gin.Context) {
+	httpx.OK(c, h.Svc.SecurityChecklist(c.Request.Context()))
 }
 
 // PublicSettings handles GET /settings (public values only).
@@ -244,6 +257,11 @@ func (h *Handler) AdminCertifications(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, gin.H{"items": rows, "page": meta})
+}
+
+// CertificationCatalog handles GET /certification/types.
+func (h *Handler) CertificationCatalog(c *gin.Context) {
+	httpx.OK(c, h.Svc.CertificationCatalog(c.Request.Context()))
 }
 
 // SubmitCertification handles POST /certification.

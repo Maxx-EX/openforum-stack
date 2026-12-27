@@ -18,6 +18,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/c/:slug', name: 'channel', component: () => import('@/views/ChannelView.vue'), meta: { title: '频道' } },
   { path: '/market', name: 'market', component: () => import('@/views/MarketplaceView.vue'), meta: { title: '市场' } },
   { path: '/market/:id', name: 'listing', component: () => import('@/views/MarketplaceView.vue'), meta: { title: '市场' } },
+  { path: '/verify', name: 'verify', component: () => import('@/views/CertificationView.vue'), meta: { title: '认证中心' } },
   { path: '/points', name: 'points', component: () => import('@/views/PointsView.vue'), meta: { title: '积分', auth: true } },
   { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue'), meta: { title: '设置', auth: true } },
   { path: '/admin', name: 'admin', component: () => import('@/views/AdminView.vue'), meta: { title: '后台', auth: true, staff: true } },

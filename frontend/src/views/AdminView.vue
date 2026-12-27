@@ -34,6 +34,12 @@ interface MailPreset {
   note: string
 }
 
+const security = ref<{ checks: Array<{ key: string; title: string; status: string; detail: string; next?: string }> }>({ checks: [] })
+
+async function loadSecurity() {
+  security.value = await api.get('/admin/security/checklist')
+}
+
 const mailPresets = ref<MailPreset[]>([])
 const mailBusy = ref(false)
 const mailResult = ref<Record<string, any> | null>(null)
@@ -147,6 +153,7 @@ async function loadTab() {
       plugins.value = await api.get('/admin/plugins')
     } else if (tab.value === 'settings') {
       if (!mailPresets.value.length) await loadMailPresets()
+      if (!security.value.checks.length) await loadSecurity()
       settings.value = await api.get('/admin/settings')
       settingDraft.value = Object.fromEntries(settings.value.map((s) => [s.key, s.value]))
     } else if (tab.value === 'audit') {
@@ -346,9 +353,26 @@ onMounted(loadTab)
           <EmptyState v-if="!certs.length" title="没有待审认证" />
           <div v-else class="col" style="gap: 10px">
             <article v-for="c in certs" :key="c.id" class="card card--pad">
-              <strong>{{ c.type === 'org' ? '企业认证' : '实名认证' }} · 用户 #{{ c.user_id }}</strong>
+              <strong>{{ c.type_name || c.type }} · 用户 #{{ c.user_id }}</strong>
               <p class="faint" style="font-size: 12.5px; margin: 4px 0">{{ formatDate(c.created_at) }}</p>
-              <p class="muted" style="font-size: 13.5px">{{ c.real_name }} · {{ c.org_name || '' }}</p>
+              <p class="muted" style="font-size: 13.5px">
+                姓名 {{ c.real_name_masked || '—' }} · 证件 {{ c.id_masked || '—' }}
+                <template v-if="c.org_name"> · {{ c.org_name }}</template>
+              </p>
+              <p v-if="c.contact" class="faint" style="font-size: 12.5px">联系方式：{{ c.contact }}</p>
+              <p v-if="c.realname && c.realname.method" class="faint" style="font-size: 12.5px">
+                实名渠道 {{ c.realname.method }}<template v-if="c.realname.message"> · {{ c.realname.message }}</template>
+              </p>
+              <div class="row wrap" style="gap: 6px">
+                <a
+                  v-for="m in c.materials || []"
+                  :key="m.id"
+                  class="pill"
+                  :href="`/api/v1/certification/materials/${m.id}/url`"
+                  target="_blank"
+                  rel="noopener"
+                >{{ m.kind }}</a>
+              </div>
               <div class="row">
                 <button class="btn btn--sm btn--primary" @click="reviewCert(c.id, true)">通过</button>
                 <button class="btn btn--sm btn--danger" @click="reviewCert(c.id, false)">驳回</button>
@@ -379,6 +403,23 @@ onMounted(loadTab)
         </template>
 
         <template v-else-if="tab === 'settings'">
+          <section class="card card--pad" style="margin-bottom: 14px">
+            <div class="row row--between">
+              <h3 style="margin: 0 0 10px; font-size: 14px">安全自检</h3>
+              <button class="btn btn--sm" @click="loadSecurity">刷新</button>
+            </div>
+            <div v-for="c in security.checks" :key="c.key" class="sec__row">
+              <span class="pill" :class="c.status === 'done' ? 'pill--ok' : c.status === 'partial' ? 'pill--warn' : 'pill--soft'">
+                {{ c.status === 'done' ? '已实施' : c.status === 'partial' ? '部分' : '待办' }}
+              </span>
+              <div>
+                <strong>{{ c.title }}</strong>
+                <p class="muted" style="font-size: 12.5px; margin: 2px 0 0">{{ c.detail }}</p>
+                <p v-if="c.next" class="faint" style="font-size: 12px; margin: 2px 0 0">下一步：{{ c.next }}</p>
+              </div>
+            </div>
+          </section>
+
           <section class="card card--pad" style="margin-bottom: 14px">
             <h3 style="margin: 0 0 4px; font-size: 14px">邮箱一键配置</h3>
             <p class="faint" style="margin: 0 0 12px; font-size: 12px">

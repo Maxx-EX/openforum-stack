@@ -75,16 +75,17 @@ type AdminUserRow struct {
 }
 
 // AdminListUsers searches users for the admin table.
-func (s *Service) AdminListUsers(ctx context.Context, keyword, status, role string, page, size int) ([]AdminUserRow, map[string]interface{}, error) {
+func (s *Service) AdminListUsers(ctx context.Context, keyword, status, role string, page, size int, maskEmails bool) ([]AdminUserRow, map[string]interface{}, error) {
 	q := s.DB.WithContext(ctx).Table("users").
 		Select(`users.id, users.public_id, users.username, COALESCE(users.email,'') AS email,
 			COALESCE(user_profiles.nickname, users.username) AS nickname, users.role, users.status,
 			users.points, users.level, users.created_at, users.last_login_at, users.post_count`).
 		Joins("LEFT JOIN user_profiles ON user_profiles.user_id = users.id").
 		Where("users.deleted_at IS NULL")
-	if keyword != "" {
-		like := "%" + keyword + "%"
-		q = q.Where("LOWER(users.username) LIKE LOWER(?) OR LOWER(users.email) LIKE LOWER(?) OR LOWER(user_profiles.nickname) LIKE LOWER(?)", like, like, like)
+	if keyword = strings.TrimSpace(keyword); keyword != "" {
+		like := likePattern(keyword, 64)
+		q = q.Where("LOWER(users.username) LIKE LOWER(?) ESCAPE ? OR LOWER(users.email) LIKE LOWER(?) ESCAPE ? OR LOWER(user_profiles.nickname) LIKE LOWER(?) ESCAPE ?",
+			like, likeEscape, like, likeEscape, like, likeEscape)
 	}
 	if status != "" {
 		q = q.Where("users.status = ?", status)
@@ -97,6 +98,15 @@ func (s *Service) AdminListUsers(ctx context.Context, keyword, status, role stri
 	var rows []AdminUserRow
 	if err := q.Order("users.id DESC").Scopes(paginate(page, size)).Scan(&rows).Error; err != nil {
 		return nil, nil, err
+	}
+	if maskEmails {
+		// The panel is reachable by moderators too; only a full admin can ask
+		// for the plaintext address (and every reveal is audited).
+		for i := range rows {
+			if rows[i].Email != "" {
+				rows[i].Email = MaskEmail(rows[i].Email)
+			}
+		}
 	}
 	return rows, slicePage(page, size, total), nil
 }
@@ -268,14 +278,22 @@ func (s *Service) HandleReport(ctx context.Context, actorID, reportID uint64, ac
 	return nil
 }
 
-// SettingsGroup is a named group of system settings.
-type SettingsGroup struct {
-	Group string                `json:"group"`
-	Items []model.SystemSetting `json:"items"`
+// SettingView is the wire shape of one system setting. Secret values are
+// replaced by SecretMask and flagged, so the console can offer "replace" and
+// "clear" without ever receiving the credential.
+type SettingView struct {
+	Key        string `json:"key"`
+	Group      string `json:"group"`
+	Value      string `json:"value"`
+	Public     bool   `json:"public"`
+	Secret     bool   `json:"secret"`
+	Configured bool   `json:"configured"`
+	UpdatedBy  uint64 `json:"updated_by"`
+	UpdatedAt  string `json:"updated_at"`
 }
 
 // GetSettings returns settings, optionally only public ones.
-func (s *Service) GetSettings(ctx context.Context, group string, publicOnly bool) ([]model.SystemSetting, error) {
+func (s *Service) GetSettings(ctx context.Context, group string, publicOnly bool) ([]SettingView, error) {
 	q := s.DB.WithContext(ctx).Model(&model.SystemSetting{})
 	if group != "" {
 		q = q.Where("group = ?", group)
@@ -294,14 +312,49 @@ func (s *Service) GetSettings(ctx context.Context, group string, publicOnly bool
 	if err := q.Order(order).Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	return rows, nil
+	out := make([]SettingView, 0, len(rows))
+	for _, r := range rows {
+		v := SettingView{Key: r.Key, Group: r.Group, Value: r.Value, Public: r.Public,
+			UpdatedBy: r.UpdatedBy, UpdatedAt: r.UpdatedAt.Format(time.RFC3339)}
+		if IsSecretKey(r.Key) {
+			v.Secret = true
+			v.Configured = strings.TrimSpace(r.Value) != ""
+			v.Value = ""
+			if v.Configured {
+				v.Value = SecretMask
+			}
+		}
+		out = append(out, v)
+	}
+	return out, nil
 }
 
 // SetSetting upserts one setting.
 func (s *Service) SetSetting(ctx context.Context, actorID uint64, key, value string) error {
+	return s.SetSettingOpts(ctx, actorID, key, value, false)
+}
+
+// SetSettingOpts upserts one setting and never logs the value when the key
+// holds a credential. Passing the mask back is a no-op, and clearing an already
+// configured secret requires an explicit clear request, so an untouched form
+// can not wipe a working mail password by accident.
+func (s *Service) SetSettingOpts(ctx context.Context, actorID uint64, key, value string, clear bool) error {
 	key = strings.TrimSpace(key)
-	if key == "" || len(key) > 96 {
-		return Invalid("invalid setting key")
+	if !validSettingKey(key) || len(key) > 96 {
+		return Invalid("invalid setting key: use lower case letters, digits, dot, dash or underscore")
+	}
+	if !validSettingValue(value) {
+		return Invalid("invalid setting value: control characters or oversized input")
+	}
+	secret := IsSecretKey(key)
+	if secret && (value == SecretMask || strings.TrimSpace(value) == "") && !clear {
+		// The console showed a mask (or an empty box): keep what is stored.
+		s.Audit(ctx, AuditEvent{ActorID: actorID, Action: "setting.keep", TargetType: "setting",
+			Detail: key + " (secret unchanged)"})
+		return nil
+	}
+	if clear && secret {
+		value = ""
 	}
 	var existing model.SystemSetting
 	err := s.DB.WithContext(ctx).Where("key = ?", key).Take(&existing).Error
@@ -312,12 +365,21 @@ func (s *Service) SetSetting(ctx context.Context, actorID uint64, key, value str
 		}
 	} else {
 		row := model.SystemSetting{Key: key, Value: value, UpdatedBy: actorID,
-			Group: strings.Split(key, ".")[0], Public: settingIsPublic(key)}
+			Group: strings.Split(key, ".")[0], Public: settingIsPublic(key) && !secret}
 		if err := s.DB.Create(&row).Error; err != nil {
 			return err
 		}
 	}
-	s.Audit(ctx, AuditEvent{ActorID: actorID, Action: "setting.update", TargetType: "setting", Detail: key + "=" + truncate(value, 100)})
+	detail := key
+	switch {
+	case secret && clear:
+		detail += " (secret cleared)"
+	case secret:
+		detail += " (secret replaced)"
+	default:
+		detail += "=" + truncate(value, 100)
+	}
+	s.Audit(ctx, AuditEvent{ActorID: actorID, Action: "setting.update", TargetType: "setting", Detail: detail})
 	return nil
 }
 
@@ -349,8 +411,8 @@ func (s *Service) Analytics(ctx context.Context, days int) (map[string]interface
 // AuditLogs lists the tamper-evident log.
 func (s *Service) AuditLogs(ctx context.Context, action string, actorID uint64, page, size int) ([]model.AuditLog, map[string]interface{}, error) {
 	q := s.DB.WithContext(ctx).Model(&model.AuditLog{})
-	if action != "" {
-		q = q.Where("action LIKE ?", action+"%")
+	if action = strings.TrimSpace(action); action != "" {
+		q = q.Where("action LIKE ? ESCAPE ?", escapeLike(truncate(action, 64))+"%", likeEscape)
 	}
 	if actorID != 0 {
 		q = q.Where("actor_id = ?", actorID)

@@ -21,10 +21,10 @@ export const useAuthStore = defineStore('auth', () => {
     ready.value = true
   }
 
-  async function login(identifier: string, password: string, totp = '') {
+  async function login(identifier: string, password: string, totp = '', captchaTicket = '') {
     loading.value = true
     try {
-      apply(await authApi.login(identifier, password, totp))
+      apply(await authApi.login(identifier, password, totp, captchaTicket))
     } finally {
       loading.value = false
     }

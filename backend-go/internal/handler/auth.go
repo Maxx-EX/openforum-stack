@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -10,10 +11,11 @@ import (
 )
 
 type loginRequest struct {
-	Identifier string `json:"identifier" binding:"required"`
-	Password   string `json:"password" binding:"required"`
-	TOTPCode   string `json:"totp_code"`
-	DeviceID   string `json:"device_id"`
+	Identifier    string `json:"identifier" binding:"required"`
+	Password      string `json:"password" binding:"required"`
+	TOTPCode      string `json:"totp_code"`
+	DeviceID      string `json:"device_id"`
+	CaptchaTicket string `json:"captcha_ticket"`
 }
 
 // Register handles POST /auth/register.
@@ -37,8 +39,13 @@ func (h *Handler) Login(c *gin.Context) {
 		return
 	}
 	res, err := h.Svc.Login(c.Request.Context(), in.Identifier, in.Password, in.TOTPCode,
-		c.ClientIP(), c.Request.UserAgent(), in.DeviceID)
+		c.ClientIP(), c.Request.UserAgent(), in.DeviceID, in.CaptchaTicket)
 	if err != nil {
+		if errors.Is(err, service.ErrCaptchaRequired) {
+			httpx.FailWithDetails(c, httpx.CodeCaptchaRequired, "captcha required",
+				gin.H{"captcha_required": true, "threshold": 5})
+			return
+		}
 		h.err(c, err)
 		return
 	}

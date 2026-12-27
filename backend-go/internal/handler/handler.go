@@ -4,6 +4,7 @@ package handler
 
 import (
 	"errors"
+	"github.com/rs/zerolog/log"
 	"io"
 	"strconv"
 	"strings"
@@ -41,12 +42,18 @@ func (h *Handler) err(c *gin.Context, err error) {
 		httpx.Fail(c, httpx.CodeConflict, err.Error())
 	case errors.Is(err, service.ErrNotConfigured):
 		httpx.Fail(c, httpx.CodeNotConfigured, err.Error())
+	case errors.Is(err, service.ErrUpstream):
+		httpx.Fail(c, httpx.CodeUnavailable, "an upstream service is unavailable, try again later")
 	case errors.As(err, &v):
 		httpx.Fail(c, httpx.CodeValidation, v.Msg)
 	case errors.Is(err, service.ErrTOTPRequired):
 		httpx.Fail(c, httpx.CodeTOTPRequired, "two factor code required")
 	default:
-		httpx.Fail(c, httpx.CodeInternal, err.Error())
+		// Never echo internal errors: they leak table names, file paths and
+		// driver messages. The request id ties the response to the log line.
+		log.Error().Err(err).Str("request_id", httpx.RequestID(c)).
+			Str("path", c.Request.URL.Path).Msg("unhandled error")
+		httpx.Fail(c, httpx.CodeInternal, "internal server error")
 	}
 }
 

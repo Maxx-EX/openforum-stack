@@ -116,6 +116,7 @@ func New(o Options) *gin.Engine {
 		content.GET("/videos", middleware.ModuleGate(cfg, "video"), h.ListVideos)
 		content.GET("/videos/:id", middleware.ModuleGate(cfg, "video"), h.VideoDetail)
 		content.GET("/plans", h.Plans)
+		content.GET("/certification/types", middleware.ModuleGate(cfg, "certification"), h.CertificationCatalog)
 		// Marketplace catalogue is public; buying needs a session (below).
 		content.GET("/marketplace/listings", middleware.ModuleGate(cfg, "marketplace"), h.ListListings)
 		content.GET("/marketplace/listings/:id", middleware.ModuleGate(cfg, "marketplace"), h.ListingDetail)
@@ -250,6 +251,7 @@ func New(o Options) *gin.Engine {
 		mod.GET("/audit", can("admin.audit"), h.AdminAudit)
 		mod.GET("/audit/verify", can("admin.audit"), h.AdminVerifyAudit)
 		mod.GET("/settings", can("admin.settings"), h.AdminSettings)
+		mod.GET("/security/checklist", can("admin.settings"), h.AdminSecurityChecklist)
 		mod.GET("/mail/presets", can("admin.settings"), h.MailPresets)
 		mod.POST("/mail/configure", can("admin.settings"), h.MailConfigure)
 		mod.PUT("/settings", can("admin.settings"), h.AdminSetSetting)

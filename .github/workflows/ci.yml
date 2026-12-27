@@ -28,6 +28,12 @@ jobs:
       - name: vet
         working-directory: backend-go
         run: go vet ./...
+      - name: vulnerability report
+        continue-on-error: true
+        working-directory: backend-go
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
       - name: test
         working-directory: backend-go
         run: go test ./... -race -count=1
@@ -79,6 +85,10 @@ jobs:
       - name: build
         working-directory: frontend
         run: npx vite build
+      - name: dependency audit
+        continue-on-error: true
+        working-directory: frontend
+        run: npm audit --omit=dev
       - uses: actions/upload-artifact@v4
         with:
           name: frontend-dist

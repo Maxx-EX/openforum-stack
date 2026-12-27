@@ -258,19 +258,25 @@ const (
 // CertificationRequest is a verified-identity application.
 type CertificationRequest struct {
 	Base
-	UserID      uint64     `gorm:"index;not null" json:"user_id"`
-	Type        string     `gorm:"size:16;index;not null" json:"type"`
-	Status      string     `gorm:"size:16;index;default:pending" json:"status"` // pending|approved|rejected|expired
-	RealName    string     `gorm:"size:64" json:"-"`
-	IDNumberEnc string     `gorm:"size:512" json:"-"`
-	OrgName     string     `gorm:"size:190" json:"org_name"`
-	Contact     string     `gorm:"size:190" json:"contact"`
-	Payload     string     `gorm:"type:text" json:"-"`
-	AIPrecheck  string     `gorm:"type:text" json:"-"` // JSON from python service
-	ReviewerID  uint64     `json:"reviewer_id"`
-	ReviewNote  string     `gorm:"size:512" json:"review_note"`
-	ReviewedAt  *time.Time `json:"reviewed_at,omitempty"`
-	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	UserID   uint64 `gorm:"index;not null" json:"user_id"`
+	Type     string `gorm:"size:16;index;not null" json:"type"`
+	Status   string `gorm:"size:16;index;default:pending" json:"status"` // pending|approved|rejected|expired
+	RealName string `gorm:"size:64" json:"-"`
+	// The masked copies exist so the review queue and the applicant can see a
+	// hint without the plaintext ever leaving the encrypted column.
+	RealNameMasked string     `gorm:"size:64" json:"real_name_masked"`
+	IDMasked       string     `gorm:"size:32" json:"id_masked"`
+	RealNameMethod string     `gorm:"size:16" json:"realname_method"`
+	RealNameResult string     `gorm:"type:text" json:"-"`
+	IDNumberEnc    string     `gorm:"size:512" json:"-"`
+	OrgName        string     `gorm:"size:190" json:"org_name"`
+	Contact        string     `gorm:"size:190" json:"contact"`
+	Payload        string     `gorm:"type:text" json:"-"`
+	AIPrecheck     string     `gorm:"type:text" json:"-"` // JSON from python service
+	ReviewerID     uint64     `json:"reviewer_id"`
+	ReviewNote     string     `gorm:"size:512" json:"review_note"`
+	ReviewedAt     *time.Time `json:"reviewed_at,omitempty"`
+	ExpiresAt      *time.Time `json:"expires_at,omitempty"`
 }
 
 // CertificationMaterial is an encrypted evidence file.

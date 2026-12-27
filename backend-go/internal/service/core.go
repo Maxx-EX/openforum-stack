@@ -116,7 +116,12 @@ func New(o Options) *Service {
 var ErrNotFound = errors.New("not found")
 
 // ErrForbidden means the caller may not perform the action.
-var ErrForbidden = errors.New("forbidden")
+var (
+	ErrForbidden = errors.New("forbidden")
+	// ErrUpstream marks failures of an external dependency (identity gateway,
+	// payment provider). Handlers map it to 503 instead of 500.
+	ErrUpstream = errors.New("upstream unavailable")
+)
 
 // ErrConflict means a uniqueness or state conflict.
 var ErrConflict = errors.New("conflict")

@@ -240,7 +240,7 @@ func (h *Handler) PinComment(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.Svc.PinComment(c.Request.Context(), me(c).UserID, idv, queryBool(c, "value")); err != nil {
+	if err := h.Svc.PinComment(c.Request.Context(), me(c).UserID, isAdmin(c), idv, queryBool(c, "value")); err != nil {
 		h.err(c, err)
 		return
 	}

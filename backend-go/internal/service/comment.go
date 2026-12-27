@@ -344,7 +344,22 @@ func (s *Service) ToggleCommentLike(ctx context.Context, userID, commentID uint6
 }
 
 // PinComment pins a comment to the top of its thread.
-func (s *Service) PinComment(ctx context.Context, actorID, commentID uint64, pinned bool) error {
+func (s *Service) PinComment(ctx context.Context, actorID uint64, isMod bool, commentID uint64, pinned bool) error {
+	var c model.Comment
+	if err := s.DB.WithContext(ctx).Take(&c, commentID).Error; err != nil {
+		return ErrNotFound
+	}
+	// Only the post author or a moderator may curate a thread: without this an
+	// arbitrary member could pin their own comment on somebody else's post.
+	if !isMod {
+		var p model.Post
+		if err := s.DB.WithContext(ctx).Select("id, author_id").Take(&p, c.PostID).Error; err != nil {
+			return ErrNotFound
+		}
+		if p.AuthorID != actorID {
+			return ErrForbidden
+		}
+	}
 	res := s.DB.WithContext(ctx).Model(&model.Comment{}).Where("id = ?", commentID).Update("pinned", pinned)
 	if res.RowsAffected == 0 {
 		return ErrNotFound

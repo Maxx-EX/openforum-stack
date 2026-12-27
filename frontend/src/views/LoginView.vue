@@ -2,8 +2,9 @@
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { errorMessage } from '@/api/http'
+import { errorMessage, ApiError } from '@/api/http'
 import { useUiStore } from '@/stores/ui'
+import CaptchaField from '@/components/CaptchaField.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -14,20 +15,36 @@ const identifier = ref('')
 const password = ref('')
 const totp = ref('')
 const needTotp = ref(false)
+const needCaptcha = ref(false)
+const captchaTicket = ref('')
 const error = ref('')
 
 async function submit() {
   error.value = ''
   try {
-    await auth.login(identifier.value.trim(), password.value, totp.value.trim())
+    await auth.login(identifier.value.trim(), password.value, totp.value.trim(), captchaTicket.value)
     ui.toast('欢迎回来', 'success')
     const next = (route.query.next as string) || '/'
     router.replace(next)
   } catch (e) {
     const msg = errorMessage(e)
     if (msg.toLowerCase().includes('totp') || msg.includes('两步')) needTotp.value = true
+    // Repeated failures on one account force a human check before the next
+    // password attempt; the ticket is single-use.
+    if (e instanceof ApiError && e.code === 40003) {
+      needCaptcha.value = true
+      captchaTicket.value = ''
+      error.value = '失败次数过多，请先完成人机验证'
+      return
+    }
     error.value = msg
   }
+}
+
+function onCaptchaSolved(ticket: string) {
+  captchaTicket.value = ticket
+  error.value = ''
+  submit()
 }
 </script>
 
@@ -64,6 +81,10 @@ async function submit() {
           <div v-if="needTotp" class="field">
             <label for="totp">两步验证码</label>
             <input id="totp" v-model="totp" class="input" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" />
+          </div>
+          <div v-if="needCaptcha" class="field">
+            <label>人机验证</label>
+            <CaptchaField @solved="onCaptchaSolved" />
           </div>
           <p v-if="error" class="err">{{ error }}</p>
           <button class="btn btn--primary auth__submit" :disabled="auth.loading">

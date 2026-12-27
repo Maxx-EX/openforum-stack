@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -196,7 +197,7 @@ func strOrNil(p *string) interface{} {
 }
 
 // Login authenticates with username / email / phone plus password.
-func (s *Service) Login(ctx context.Context, identifier, password, totpCode, ip, ua, deviceID string) (*AuthResult, error) {
+func (s *Service) Login(ctx context.Context, identifier, password, totpCode, ip, ua, deviceID, captchaTicket string) (*AuthResult, error) {
 	identifier = strings.TrimSpace(identifier)
 	if identifier == "" || password == "" {
 		return nil, Invalid("credentials required")
@@ -204,6 +205,14 @@ func (s *Service) Login(ctx context.Context, identifier, password, totpCode, ip,
 	lockKey := "login:fail:" + strings.ToLower(identifier) + ":" + ip
 	if n, ok := s.Cache.Get(ctx, lockKey); ok && n == "locked" {
 		return nil, fmt.Errorf("%w: too many failed attempts, try again later", ErrForbidden)
+	}
+	// After a handful of failures the same identifier+IP pair must prove it is
+	// human before another password is tried: this is what actually stops
+	// credential stuffing that rotates through leaked password lists.
+	if int64(s.failedLogins(ctx, identifier, ip)) >= s.settingInt(ctx, "security.login_captcha_threshold", 5) {
+		if err := s.RequireTicket(ctx, captchaTicket, ip); err != nil {
+			return nil, ErrCaptchaRequired
+		}
 	}
 
 	var u model.User
@@ -246,6 +255,23 @@ func (s *Service) Login(ctx context.Context, identifier, password, totpCode, ip,
 	s.recordSecurityEvent(ctx, u.ID, "login", ip, ua, "")
 	return s.issueSession(ctx, &u, ip, ua, deviceID)
 }
+
+// failedLogins reports how many recent failures hit this identifier+IP pair.
+func (s *Service) failedLogins(ctx context.Context, identifier, ip string) int {
+	key := "login:fail:" + strings.ToLower(identifier) + ":" + ip
+	if v, ok := s.Cache.Get(ctx, key); ok && v != "locked" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	if v, ok := s.Cache.Get(ctx, key); ok && v == "locked" {
+		return 999
+	}
+	return 0
+}
+
+// ErrCaptchaRequired tells the client to solve a captcha before retrying.
+var ErrCaptchaRequired = errors.New("captcha required")
 
 // ErrTOTPRequired signals that the client must collect a TOTP code.
 var ErrTOTPRequired = errors.New("totp code required")

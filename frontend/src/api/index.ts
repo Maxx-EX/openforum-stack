@@ -227,8 +227,14 @@ export const marketplaceApi = {
 }
 
 export const authApi = {
-  login: (identifier: string, password: string, totp = '') =>
-    api.post<AuthResult>('/auth/login', { identifier, password, totp_code: totp, device_id: localStorage.getItem('of.device') || '' }),
+  login: (identifier: string, password: string, totp = '', captchaTicket = '') =>
+    api.post<AuthResult>('/auth/login', {
+      identifier,
+      password,
+      totp_code: totp,
+      captcha_ticket: captchaTicket,
+      device_id: localStorage.getItem('of.device') || '',
+    }),
   config: () =>
     api.get<{
       registration_enabled: boolean

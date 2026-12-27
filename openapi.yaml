@@ -1456,6 +1456,42 @@ paths:
         required: true
         schema:
           type: string
+  /certification/types:
+    get:
+      tags:
+      - certification
+      operationId: get_certification_types
+      summary: GET /certification/types
+      description: 公开的认证目录（28 种：个人 / 职业资质 / 机构 / 平台角色），含每种类型的要求字段、材料建议、有效期与实名通道。
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/security/checklist:
+    get:
+      tags:
+      - admin
+      operationId: get_admin_security_checklist
+      summary: GET /admin/security/checklist
+      description: 运行中的安全基线：SQL 注入、XSS、登录防护、上传校验、越权、安全头六项的实时状态与证据。
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
   /certification:
     get:
       tags:
