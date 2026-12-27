@@ -89,7 +89,7 @@ function onSearch(e: Event) {
     <header class="topbar glass">
       <div class="container topbar__inner">
         <router-link to="/" class="brand">
-          <span class="brand__mark">OF</span>
+          <img class="brand__mark" src="/icons/logo-mark.png" alt="" width="30" height="30" />
           <span class="brand__text">OpenForum</span>
         </router-link>
 
@@ -191,10 +191,10 @@ function onSearch(e: Event) {
 }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 750; letter-spacing: -0.01em; }
 .brand__mark {
-  width: 30px; height: 30px; border-radius: 10px;
-  display: grid; place-items: center;
-  font-size: 12px; font-weight: 800; color: var(--accent-ink);
-  background: linear-gradient(140deg, var(--accent), var(--accent-2));
+  width: 30px; height: 30px; border-radius: 9px;
+  display: block; object-fit: contain;
+  background: radial-gradient(circle at 32% 28%, rgba(125, 211, 252, 0.16), rgba(11, 15, 20, 0.9));
+  box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.18);
 }
 .brand__text { font-size: 16px; }
 .search {

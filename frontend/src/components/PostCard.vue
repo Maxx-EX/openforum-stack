@@ -9,7 +9,28 @@ import { compactNumber, fromNow } from '@/utils/time'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 
-const props = defineProps<{ post: Post; clickable?: boolean }>()
+const props = defineProps<{ post: Post; clickable?: boolean; highlight?: string }>()
+
+// Search result cards show the matched run so the eye can tell why a post was
+// returned. Built as segments rather than v-html on purpose: titles are user
+// content and must never be interpolated as markup.
+const titleParts = computed(() => {
+  const term = (props.highlight || '').trim()
+  const src = props.post.title || ''
+  if (!term) return [{ t: src, hit: false }]
+  const out: { t: string; hit: boolean }[] = []
+  const hay = src.toLowerCase()
+  const needle = term.toLowerCase()
+  let i = 0
+  while (i < src.length) {
+    const at = hay.indexOf(needle, i)
+    if (at < 0) { out.push({ t: src.slice(i), hit: false }); break }
+    if (at > i) out.push({ t: src.slice(i, at), hit: false })
+    out.push({ t: src.slice(at, at + needle.length), hit: true })
+    i = at + needle.length
+  }
+  return out
+})
 const emit = defineEmits<{ (e: 'changed', post: Post): void }>()
 
 const router = useRouter()
@@ -65,7 +86,12 @@ async function toggleFavorite() {
     </header>
 
     <router-link :to="href" class="post__body">
-      <h2 class="post__title">{{ post.title }}</h2>
+      <h2 class="post__title">
+        <template v-for="(p, i) in titleParts" :key="i">
+          <mark v-if="p.hit" class="post__hit">{{ p.t }}</mark>
+          <template v-else>{{ p.t }}</template>
+        </template>
+      </h2>
       <p v-if="post.summary" class="post__summary">{{ post.summary }}</p>
       <img v-if="post.cover_url" :src="post.cover_url" :alt="post.title" class="post__cover" loading="lazy" />
     </router-link>
@@ -97,6 +123,7 @@ async function toggleFavorite() {
 .post__name { font-size: 14px; font-weight: 620; }
 .post__body { display: block; margin-top: 12px; }
 .post__title { font-size: 18.5px; margin-bottom: 6px; }
+.post__hit { background: color-mix(in srgb, var(--accent) 26%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
 .post__summary {
   color: var(--text-soft); font-size: 14.5px; margin: 0;
   display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;

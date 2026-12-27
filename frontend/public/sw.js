@@ -3,7 +3,7 @@
 const VERSION = 'of-v1'
 const SHELL = `${VERSION}-shell`
 const STATIC = `${VERSION}-static`
-const SHELL_FILES = ['/', '/offline.html', '/icons/icon.svg', '/icons/icon-192.png']
+const SHELL_FILES = ['/', '/offline.html', '/favicon.ico', '/icons/logo-mark.png', '/icons/icon-192.png']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

@@ -15,6 +15,7 @@
 | [UPGRADE.md](UPGRADE.md) | 升级与回滚、版本兼容 |
 | [VIDEO.md](VIDEO.md) | 上传、转码、HLS、配额 |
 | [WATERMARK.md](WATERMARK.md) | 图片水印三档模式、站点码、字体兜底 |
+| [BRAND.md](BRAND.md) | 标志、图标尺寸、口号与换标流程 |
 | [OAUTH.md](OAUTH.md) | GitHub/Google/微信登录与账号合并 |
 | [VERIFICATION.md](VERIFICATION.md) | 邮件与短信验证码 |
 | [PLUGINS.md](PLUGINS.md) | 插件生命周期、权限、签名 |

@@ -88,7 +88,8 @@ onMounted(async () => {
       <div class="hero__copy">
         <span class="pill pill--accent">开源 · 自托管 · 可插拔</span>
         <h1 class="hero__title">{{ siteName }}</h1>
-        <p class="muted hero__sub">{{ siteTagline }}。发帖、评论、频道、视频、私信，一套 API 全部覆盖。</p>
+        <p class="hero__slogan">{{ siteTagline }}</p>
+        <p class="muted hero__sub">Open · Collaborate · Share。发帖、评论、频道、视频、私信，一套 API 全部覆盖。</p>
         <div class="row wrap">
           <router-link v-if="!auth.isAuthed" to="/register" class="btn btn--primary">创建账号</router-link>
           <router-link v-else to="/compose" class="btn btn--primary">写第一篇帖子</router-link>
@@ -96,6 +97,7 @@ onMounted(async () => {
         </div>
       </div>
       <div class="hero__art" aria-hidden="true">
+        <img class="hero__mark" src="/icons/logo-mark.png" alt="" />
         <div class="orb orb--a" />
         <div class="orb orb--b" />
       </div>
@@ -184,8 +186,10 @@ onMounted(async () => {
   background: linear-gradient(120deg, rgba(110, 231, 183, 0.09), transparent 42%), var(--bg-elev);
 }
 .hero__title { font-size: 30px; margin: 12px 0 6px; letter-spacing: -0.02em; }
+.hero__slogan { margin: 2px 0 8px; font-size: 13.5px; letter-spacing: 0.14em; color: var(--accent); }
 .hero__sub { max-width: 480px; font-size: 14.5px; }
-.hero__art { position: relative; width: 200px; height: 130px; flex: none; }
+.hero__art { position: relative; width: 200px; height: 130px; flex: none; display: grid; place-items: center; }
+.hero__mark { width: 122px; height: 122px; object-fit: contain; filter: drop-shadow(0 0 26px rgba(125, 211, 252, 0.28)); }
 .orb { position: absolute; border-radius: 50%; filter: blur(2px); }
 .orb--a { width: 120px; height: 120px; right: 20px; top: 10px; background: radial-gradient(circle at 30% 30%, rgba(110, 231, 183, 0.55), transparent 68%); }
 .orb--b { width: 110px; height: 110px; right: 80px; top: 40px; background: radial-gradient(circle at 60% 40%, rgba(125, 211, 252, 0.45), transparent 70%); }
