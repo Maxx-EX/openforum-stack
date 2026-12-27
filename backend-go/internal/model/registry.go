@@ -22,6 +22,7 @@ func AllModels() []interface{} {
 		&UserRole{}, &APIKey{}, &Webhook{}, &WebhookDelivery{},
 		&Notification{}, &Report{}, &SensitiveWord{}, &MediaObject{}, &UploadSession{},
 		&PushSubscription{},
+		&Listing{}, &Entitlement{},
 		// gamification
 		&PointsAccount{}, &PointsTransaction{}, &DailyRewardLimit{},
 		&Badge{}, &UserBadge{}, &Task{}, &TaskProgress{},

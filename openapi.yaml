@@ -922,6 +922,19 @@ paths:
           application/json:
             schema:
               type: object
+  /auth/config:
+    get:
+      tags:
+      - auth
+      operationId: get_auth_config
+      summary: 读取注册要求（是否需要验证码/验证码类型/密码长度）
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
   /auth/login:
     post:
       tags:

@@ -5,7 +5,7 @@ import { ChatDotRound, Pointer, Share, Star, View } from '@element-plus/icons-vu
 import UserAvatar from '@/components/UserAvatar.vue'
 import CommentThread from '@/components/CommentThread.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import { contentApi, userApi, type Post } from '@/api'
+import { contentApi, marketplaceApi, userApi, type Post } from '@/api'
 import { errorMessage } from '@/api/http'
 import { compactNumber, formatDate } from '@/utils/time'
 import { useAuthStore } from '@/stores/auth'
@@ -20,11 +20,40 @@ const post = ref<Post | null>(null)
 const loading = ref(true)
 const notFound = ref(false)
 const followBusy = ref(false)
+const buying = ref(false)
 const following = ref(false)
 
 const authorName = computed(() => post.value?.author_name || `用户 #${post.value?.author_id}`)
 const authorHref = computed(() => `/u/${post.value?.author_name || post.value?.author_id}`)
 const tags = computed(() => post.value?.tag_list || [])
+
+async function unlock() {
+  const pw = post.value?.paywall
+  if (!pw) return
+  if (!auth.isAuthed) {
+    router.push({ name: 'login', query: { next: route.fullPath } })
+    return
+  }
+  buying.value = true
+  try {
+    const order = await marketplaceApi.purchase(pw.listing_id)
+    if (order.status === 'paid') {
+      ui.toast('已解锁全文', 'success')
+      await load()
+      return
+    }
+    const res = await marketplaceApi.pay(order.order_no, 'manual')
+    if (res.checkout_url) {
+      window.location.href = res.checkout_url as string
+      return
+    }
+    ui.toast(`订单 ${order.order_no} 已创建，管理员确认后解锁`, 'info')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    buying.value = false
+  }
+}
 
 async function load() {
   loading.value = true
@@ -129,7 +158,23 @@ onMounted(load)
           <router-link v-for="t in tags" :key="t" :to="{ name: 'search', query: { q: t } }" class="pill"># {{ t }}</router-link>
         </div>
 
-        <div class="prose article__body" v-html="post.content_html" />
+        <div v-if="post.locked && post.paywall" class="paywall">
+          <p class="paywall__tag">付费内容</p>
+          <h3 class="paywall__title">{{ post.paywall.title }}</h3>
+          <p class="muted paywall__hint">
+            作者 {{ post.paywall.seller_name || '创作者' }} 将这篇文章设为付费阅读，购买后可永久查看全文。
+          </p>
+          <div class="paywall__row">
+            <strong class="paywall__price">
+              {{ post.paywall.price_cents === 0 ? '免费' : `¥${(post.paywall.price_cents / 100).toFixed(2)}` }}
+            </strong>
+            <button class="btn btn--primary" :disabled="buying" @click="unlock">
+              {{ buying ? '处理中…' : post.paywall.price_cents === 0 ? '免费领取并阅读' : '购买解锁全文' }}
+            </button>
+            <router-link :to="`/market?q=${encodeURIComponent(post.paywall.title)}`" class="btn btn--ghost">更多作品</router-link>
+          </div>
+        </div>
+        <div v-else class="prose article__body" v-html="post.content_html" />
 
         <footer class="article__foot">
           <button class="btn" :class="{ 'btn--primary': post.liked }" @click="toggleLike">
@@ -154,6 +199,16 @@ onMounted(load)
 .article__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .article__title { font-size: 27px; margin: 18px 0 10px; letter-spacing: -0.02em; }
 .article__body { margin-top: 20px; font-size: 15.5px; line-height: 1.78; }
+.paywall {
+  margin-top: 20px; padding: 26px 24px; border-radius: var(--radius); border: 1px solid rgba(110, 231, 183, 0.28);
+  background: linear-gradient(160deg, rgba(110, 231, 183, 0.1), rgba(110, 231, 183, 0.02));
+  display: flex; flex-direction: column; gap: 8px;
+}
+.paywall__tag { margin: 0; font-size: 11px; letter-spacing: 0.16em; color: var(--accent); text-transform: uppercase; }
+.paywall__title { margin: 0; font-size: 19px; }
+.paywall__hint { margin: 0; font-size: 13.5px; line-height: 1.7; }
+.paywall__row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.paywall__price { font-size: 24px; color: var(--accent); letter-spacing: -0.02em; }
 .article__foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
 @media (max-width: 640px) {
   .article { padding: 18px 16px; }

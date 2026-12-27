@@ -161,6 +161,25 @@ func (e *env) install() {
 	}
 }
 
+// registerUser creates an account and returns its access token.
+func (e *env) registerUser(username, email string) string {
+	e.t.Helper()
+	e.must("POST", "/api/v1/auth/register", "", map[string]any{
+		"username": username, "email": email, "password": "Passw0rd!2345",
+		"agree_terms": true, "captcha_ticket": e.solveCaptcha("glyph"),
+	}, 0)
+	var out struct {
+		AccessToken string `json:"access_token"`
+	}
+	e.decode(e.must("POST", "/api/v1/auth/login", "", map[string]any{
+		"identifier": username, "password": "Passw0rd!2345",
+	}, 0), &out)
+	if out.AccessToken == "" {
+		e.t.Fatalf("login for %s returned no token", username)
+	}
+	return out.AccessToken
+}
+
 func TestHealthAndInstallFlow(t *testing.T) {
 	e := newEnv(t)
 

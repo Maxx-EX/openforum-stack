@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Bell, ChatDotRound, Compass, HomeFilled, Moon, Plus, Search, Setting, Sunny,
-  Trophy, User, VideoCamera, Postcard, DataLine,
+  Trophy, User, VideoCamera, Postcard, DataLine, ShoppingBag,
 } from '@element-plus/icons-vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -26,6 +26,7 @@ const nav = computed(() =>
     { to: '/videos', label: '视频', icon: VideoCamera, module: 'video' },
     { to: '/messages', label: '消息', icon: ChatDotRound, auth: true, module: 'groups' },
     { to: '/notifications', label: '通知', icon: Bell, auth: true, badge: notifications.unread },
+    { to: '/market', label: '市场', icon: ShoppingBag, module: 'marketplace' },
     { to: '/points', label: '积分', icon: Trophy, auth: true, module: 'points' },
   ].filter((item) => (!item.auth || auth.isAuthed) && (!item.module || modules.value[item.module] !== false)),
 )

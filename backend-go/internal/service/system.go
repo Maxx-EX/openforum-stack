@@ -85,10 +85,10 @@ func readLoadAvg() (float64, float64, float64) {
 
 // HealthReport is the /system/health payload.
 type HealthReport struct {
-	Status   string                    `json:"status"`
-	Checks   map[string]ComponentCheck `json:"checks"`
-	Uptime   int64                     `json:"uptime_seconds"`
-	Version  string                    `json:"version"`
+	Status  string                    `json:"status"`
+	Checks  map[string]ComponentCheck `json:"checks"`
+	Uptime  int64                     `json:"uptime_seconds"`
+	Version string                    `json:"version"`
 }
 
 // ComponentCheck describes one dependency.
@@ -174,4 +174,3 @@ func (s *Service) EnabledModules(ctx context.Context) map[string]interface{} {
 	}
 	return out
 }
-

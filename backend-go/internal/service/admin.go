@@ -312,7 +312,7 @@ func (s *Service) SetSetting(ctx context.Context, actorID uint64, key, value str
 		}
 	} else {
 		row := model.SystemSetting{Key: key, Value: value, UpdatedBy: actorID,
-			Group: strings.Split(key, ".")[0], Public: strings.HasPrefix(key, "site.")}
+			Group: strings.Split(key, ".")[0], Public: settingIsPublic(key)}
 		if err := s.DB.Create(&row).Error; err != nil {
 			return err
 		}

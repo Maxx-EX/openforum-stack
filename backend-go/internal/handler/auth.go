@@ -155,6 +155,12 @@ func (h *Handler) DisableTOTP(c *gin.Context) {
 	httpx.OK(c, gin.H{"enabled": false})
 }
 
+// AuthConfig handles GET /auth/config, telling the web client which sign-up
+// fields are required on this instance.
+func (h *Handler) AuthConfig(c *gin.Context) {
+	httpx.OK(c, h.Svc.AuthConfig(c.Request.Context()))
+}
+
 // SendVerificationCode handles POST /verification/send.
 func (h *Handler) SendVerificationCode(c *gin.Context) {
 	var in struct {
@@ -167,18 +173,25 @@ func (h *Handler) SendVerificationCode(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	// Anonymous sends must present a captcha ticket.
-	if me(c).UserID == 0 && in.Captcha != "" {
-		if err := h.Svc.RequireTicket(ctx, in.Captcha, c.ClientIP()); err != nil {
+	// Anonymous sends must present a captcha ticket whenever one is required.
+	if me(c).UserID == 0 {
+		if err := h.Svc.RequireCaptcha(ctx, in.Captcha, c.ClientIP()); err != nil {
 			h.err(c, err)
 			return
 		}
 	}
-	if err := h.Svc.SendCode(ctx, in.Channel, in.Target, in.Purpose, c.ClientIP()); err != nil {
+	devCode, err := h.Svc.SendCode(ctx, in.Channel, in.Target, in.Purpose, c.ClientIP())
+	if err != nil {
 		h.err(c, err)
 		return
 	}
-	httpx.OK(c, gin.H{"sent": true})
+	out := gin.H{"sent": true, "expires_in": 300}
+	if devCode != "" {
+		// Development instances without a mail provider echo the code so the
+		// flow stays testable. Never populated in production.
+		out["dev_code"] = devCode
+	}
+	httpx.OK(c, out)
 }
 
 // VerifyCode consumes a code for a non-session action (e.g. email change).
@@ -201,7 +214,7 @@ func (h *Handler) VerifyCode(c *gin.Context) {
 
 // NewCaptcha issues a captcha challenge.
 func (h *Handler) NewCaptcha(c *gin.Context) {
-	kind := c.DefaultQuery("kind", "image")
+	kind := c.DefaultQuery("kind", "slider")
 	ch, err := h.Svc.NewChallenge(c.Request.Context(), kind, c.ClientIP())
 	if err != nil {
 		h.err(c, err)

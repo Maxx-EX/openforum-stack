@@ -13,18 +13,18 @@ import (
 
 // ChannelInput is the create/update payload for a channel.
 type ChannelInput struct {
-	Slug        string   `json:"slug"`
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	AvatarURL   string   `json:"avatar_url"`
-	CoverURL    string   `json:"cover_url"`
-	Visibility  string   `json:"visibility"`
-	Kind        string   `json:"kind"`
-	PriceCents  int64    `json:"price_cents"`
-	Currency    string   `json:"currency"`
-	Category    string   `json:"category"`
-	Tags        []string `json:"tags"`
-	Announcement string  `json:"announcement"`
+	Slug         string   `json:"slug"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	AvatarURL    string   `json:"avatar_url"`
+	CoverURL     string   `json:"cover_url"`
+	Visibility   string   `json:"visibility"`
+	Kind         string   `json:"kind"`
+	PriceCents   int64    `json:"price_cents"`
+	Currency     string   `json:"currency"`
+	Category     string   `json:"category"`
+	Tags         []string `json:"tags"`
+	Announcement string   `json:"announcement"`
 }
 
 // CreateChannel creates a subscription feed owned by the caller.

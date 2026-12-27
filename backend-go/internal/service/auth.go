@@ -25,13 +25,14 @@ var (
 
 // RegisterInput is the public registration payload.
 type RegisterInput struct {
-	Username   string `json:"username" binding:"required"`
-	Email      string `json:"email"`
-	Phone      string `json:"phone"`
-	Password   string `json:"password" binding:"required"`
-	Code       string `json:"code"`
-	InviteCode string `json:"invite_code"`
-	AgreeTerms bool   `json:"agree_terms"`
+	Username      string `json:"username" binding:"required"`
+	Email         string `json:"email"`
+	Phone         string `json:"phone"`
+	Password      string `json:"password" binding:"required"`
+	Code          string `json:"code"`
+	InviteCode    string `json:"invite_code"`
+	AgreeTerms    bool   `json:"agree_terms"`
+	CaptchaTicket string `json:"captcha_ticket"`
 }
 
 // AuthResult is returned by register / login / refresh.
@@ -113,6 +114,16 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, ip, ua, device
 		in.Username, strOrNil(emailPtr), strOrNil(phonePtr))
 	if dupe > 0 {
 		return nil, ErrConflict
+	}
+
+	// When the instance mandates email verification, the code is not optional.
+	// Mail must actually be configured, otherwise nobody could ever sign up.
+	if emailPtr != nil && in.Code == "" && s.settingBool(ctx, "registration.email_code", false) &&
+		s.Mail != nil && s.Mail.Configured() {
+		return nil, Invalid("email verification code is required")
+	}
+	if err := s.RequireCaptcha(ctx, in.CaptchaTicket, ip); err != nil {
+		return nil, err
 	}
 
 	// Verify ownership of the email/phone when a code is supplied or when the

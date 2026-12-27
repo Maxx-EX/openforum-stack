@@ -68,8 +68,12 @@ func (s *Service) BuyMembership(ctx context.Context, userID uint64, planID uint6
 		if err != nil {
 			return nil, err
 		}
-		if err := s.FulfillOrder(ctx, order); err != nil {
+		if err := s.markOrderPaid(ctx, order.OrderNo, "free", ""); err != nil {
 			return nil, err
+		}
+		var fresh model.Order
+		if err := s.DB.WithContext(ctx).Take(&fresh, order.ID).Error; err == nil {
+			return &fresh, nil
 		}
 		return order, nil
 	}
@@ -220,9 +224,9 @@ func (s *Service) HandleStripeEvent(ctx context.Context, payload []byte) error {
 		Type string `json:"type"`
 		Data struct {
 			Object struct {
-				ClientReferenceID string `json:"client_reference_id"`
-				AmountTotal       int64  `json:"amount_total"`
-				PaymentIntent     string `json:"payment_intent"`
+				ClientReferenceID string            `json:"client_reference_id"`
+				AmountTotal       int64             `json:"amount_total"`
+				PaymentIntent     string            `json:"payment_intent"`
 				Metadata          map[string]string `json:"metadata"`
 			} `json:"object"`
 		} `json:"data"`
@@ -363,6 +367,35 @@ func (s *Service) FulfillOrder(ctx context.Context, o *model.Order) error {
 		}
 		s.DB.WithContext(ctx).Model(&model.Channel{}).Where("id = ?", c.ID).
 			UpdateColumn("subscriber_count", gorm.Expr("subscriber_count + 1"))
+	case "marketplace":
+		var l model.Listing
+		if err := s.DB.WithContext(ctx).Take(&l, o.ProductID).Error; err != nil {
+			return err
+		}
+		_, created, err := s.GrantEntitlement(ctx, o.UserID, l.Kind, l.TargetID, l.ID, o.ID)
+		if err != nil {
+			return err
+		}
+		if !created {
+			// Replayed fulfilment: access already granted, counters already bumped.
+			return nil
+		}
+		now := Now()
+		if err := s.DB.WithContext(ctx).Model(&model.Listing{}).Where("id = ?", l.ID).
+			Updates(map[string]interface{}{
+				"sales":         gorm.Expr("sales + ?", 1),
+				"revenue_cents": gorm.Expr("revenue_cents + ?", o.AmountCents),
+				"sold_at":       now,
+			}).Error; err != nil {
+			return err
+		}
+		s.Notify(ctx, NotifyInput{
+			UserID: l.SellerID, ActorID: o.UserID, Type: model.NotifyOrder,
+			TargetType: "listing", TargetID: l.ID,
+			Title: "你有新的成交", Body: trxTitle(l.Title, o.AmountCents, o.Currency),
+			URL: "/marketplace/" + l.PublicID,
+		})
+		s.AwardPoints(ctx, l.SellerID, int64(o.AmountCents/100), "listing.sold", "listing", l.ID, "")
 	case "plugin":
 		var p model.Plugin
 		if err := s.DB.WithContext(ctx).Take(&p, o.ProductID).Error; err != nil {
@@ -371,6 +404,29 @@ func (s *Service) FulfillOrder(ctx context.Context, o *model.Order) error {
 		s.DB.WithContext(ctx).Model(&model.Plugin{}).Where("id = ?", p.ID).Update("installed", true)
 	}
 	return nil
+}
+
+// trxTitle renders "标题 · ¥12.00" for seller notifications.
+func trxTitle(title string, cents int64, currency string) string {
+	return title + " · " + formatMoney(cents, currency)
+}
+
+// formatMoney is intentionally simple: manual settlement and Stripe both store
+// integer cents, so no float rounding is involved anywhere.
+func formatMoney(cents int64, currency string) string {
+	sign := ""
+	if cents < 0 {
+		sign = "-"
+		cents = -cents
+	}
+	sym := "¥"
+	switch currency {
+	case "USD":
+		sym = "$"
+	case "EUR":
+		sym = "€"
+	}
+	return fmt.Sprintf("%s%s%d.%02d", sign, sym, cents/100, cents%100)
 }
 
 // ListOrders returns the caller's order history.

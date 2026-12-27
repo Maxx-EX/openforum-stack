@@ -159,6 +159,31 @@ func (s *Service) settingString(ctx context.Context, key, def string) string {
 }
 
 // settingBool reads a boolean system setting.
+// settingIsPublic marks settings that any anonymous visitor may read. They are
+// all feature flags or branding, never credentials.
+func settingIsPublic(key string) bool {
+	for _, prefix := range []string{"site.", "registration.", "captcha.", "features."} {
+		if strings.HasPrefix(key, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// CaptchaRequired reports whether anonymous write endpoints must present a
+// solved captcha ticket.
+func (s *Service) CaptchaRequired(ctx context.Context) bool {
+	return s.settingBool(ctx, "captcha.required", true)
+}
+
+// RequireCaptcha consumes a captcha ticket when the instance requires one.
+func (s *Service) RequireCaptcha(ctx context.Context, ticket, ip string) error {
+	if !s.CaptchaRequired(ctx) {
+		return nil
+	}
+	return s.RequireTicket(ctx, ticket, ip)
+}
+
 func (s *Service) settingBool(ctx context.Context, key string, def bool) bool {
 	switch strings.ToLower(s.settingString(ctx, key, fmt.Sprint(def))) {
 	case "true", "1", "yes", "on":

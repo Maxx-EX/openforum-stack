@@ -1,6 +1,45 @@
-# 邮箱与短信验证
+# 注册验证：邮箱验证码与原创人机验证
 
-## 邮件
+OpenForum 的注册与找回流程由两块组成：**邮箱验证码**（证明邮箱属于你）和
+**人机验证交卷票据**（证明请求来自真人）。两者都只在服务端校验，前端只拿到
+一次性的结果。
+
+## 一张图看懂
+
+```
+浏览器                                       Go 服务端
+  │  GET /api/v1/auth/config                   │  告诉前端：是否需要验证码 / 哪种验证码
+  │ ─────────────────────────────────────────► │
+  │  GET /api/v1/captcha?kind=glyph|orbit      │  生成挑战（图片 + challenge_id，答案只在内存）
+  │ ◄───────────────────────────────────────── │
+  │  POST /api/v1/captcha/solve                │  校验答案 → 返回一次性 ticket
+  │  POST /api/v1/verification/send            │  匿名调用必须带 ticket；发码/写信
+  │  POST /api/v1/auth/register                │  再次校验 ticket + code → 建账号
+```
+
+票据 `ticket` 与挑战都绑定请求 IP，**用一次即销毁**；因此“发验证码”和“提交注册”
+是两个动作，各需要一次挑战，前端会在发码后自动换一张图。
+
+## 人机验证：两种原创题面
+
+不引入任何第三方验证码组件，两个题面都由 `internal/service/captcha.go` 自绘 SVG：
+
+| kind    | 题面                                                                 | 答案               |
+| ------- | -------------------------------------------------------------------- | ------------------ |
+| `glyph` | 四个字符被切成四块倾斜的“玻璃碎片”，有裂纹、反光扫光与噪点             | 原样输入四个字符   |
+| `orbit` | 240×240 圆盘，刻度环上有一处缺口；指针由前端绘制                       | 指针角度，容差 ±8° |
+
+两个题面都做了这些事：
+
+- **答案不落地到客户端**：`glyph` 只下发图片，答案以 `HMAC(pepper|"captcha")` 存内存；
+  `orbit` 只把缺口画进图里，目标角度存内存。
+- **每张图都不一样**：裂纹位置、字符倾斜、光带位置、装饰弧线都由随机种子决定，
+  无法用一张模板图做匹配。
+- **一次性**：解出后立刻删除挑战，换发 ticket；ticket 再被消费一次即失效。
+- **限流**：每 IP 每分钟最多 6 次取图；连续错 10 次封 10 分钟。
+- **绑定 IP**：跨 IP 提交同一挑战或同一 ticket 直接拒绝。
+
+## 邮箱验证码
 
 ```bash
 OF_MAIL_ENABLED=true
@@ -11,20 +50,39 @@ OF_MAIL_PASSWORD=…
 OF_MAIL_FROM="OpenForum <no-reply@example.com>"
 ```
 
-支持 `plain` / `starttls` / `ssl` 三种模式。未配置时验证码只写日志（开发态方便），
-生产必须配置，否则注册会返回 `50302`。
+支持 `plain` / `starttls` / `ssl`。`OF_MAIL_DRIVER=log` 是开发用投递端：验证码写进
+服务端日志，同时在非 `production` 环境下由接口以 `dev_code` 返回，方便本地自测；
+生产环境永远不会返回 `dev_code`，未配置邮件时注册直接 `50302`。
 
-## 验证码流程
-
+```text
+POST /api/v1/verification/send   {"channel":"email","target":"a@b.com","purpose":"register","captcha_ticket":"…"}
+→ {"sent":true,"expires_in":300,"dev_code":"123456"}   # dev_code 仅开发环境
+POST /api/v1/verification/verify {"channel":"email","target":"a@b.com","purpose":"register","code":"123456"}
+POST /api/v1/auth/register       {"username":"…","email":"…","password":"…","agree_terms":true,
+                                  "code":"123456","captcha_ticket":"…"}
 ```
-POST /api/v1/verification/send   { "target": "a@b.com", "purpose": "register" }
-POST /api/v1/verification/verify { "target": "a@b.com", "purpose": "register", "code": "123456" }
-```
 
-- 6 位数字，10 分钟有效，同目标 60 秒内不可重复发送，单日上限 10 次。
-- 数据库只存 HMAC（pepper 来自 `OF_SECURITY_SECRET`），泄露库也无法还原验证码。
-- 校验成功后立即作废；连续错误 5 次锁定 30 分钟。
-- `purpose` 取值：`register`、`reset`、`bind_email`、`bind_phone`、`login`。
+规则：
+
+- 6 位数字，**5 分钟**有效，同目标 60 秒冷却，单目标每日 10 次、单 IP 每小时 20 次。
+- 库里只存 HMAC（pepper 来自 `OF_SECURITY_SECRET`），泄露数据库也还原不出验证码。
+- 连续错 5 次即作废，需重新获取。
+- `purpose`：`register`、`login`、`reset_password`、`bind_email`、`bind_phone`、`sensitive`。
+
+## 站点开关
+
+安装向导默认开启人机验证，并在确实配置了邮件时才强制邮箱验证码。之后可在
+后台「站点设置 → 安全与注册」切换，或直接改设置项：
+
+| 设置项                    | 默认    | 作用                        |
+| ------------------------- | ------- | --------------------------- |
+| `captcha.required`        | `true`  | 匿名写操作是否必须带 ticket |
+| `captcha.kind`            | `glyph` | `glyph` 或 `orbit`          |
+| `registration.email_code` | `false` | 注册是否必须邮箱验证码      |
+| `registration.enabled`    | `true`  | 是否开放注册                |
+
+`GET /api/v1/auth/config` 会把上述结果连同 `mail_configured`、`mail_driver`、
+`password_min_length` 一起返回，前端据此渲染表单——换开关不需要重新发版。
 
 ## 短信
 

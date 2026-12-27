@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand"
 	"strings"
 	"time"
@@ -15,56 +16,82 @@ import (
 	"github.com/openforum/openforum/backend-go/internal/model"
 )
 
-// Challenge is the payload returned to the client for graph / slider captchas.
+// OpenForum draws its own human-verification challenges instead of embedding a
+// third-party captcha. Both kinds are generated here, share the site's glass
+// palette, and never send the expected answer to the client:
+//
+//	glyph — a four-character word rendered as shards of tinted glass.
+//	orbit — a dial with a notch cut into the ring; the visitor rotates a needle.
+const (
+	CaptchaKindGlyph = "glyph"
+	CaptchaKindOrbit = "orbit"
+)
+
+// normalizeCaptchaKind maps public and legacy aliases onto the two real kinds.
+func normalizeCaptchaKind(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case CaptchaKindGlyph, "graph", "text":
+		return CaptchaKindGlyph
+	case CaptchaKindOrbit, "slider", "dial":
+		return CaptchaKindOrbit
+	}
+	return ""
+}
+
+// Challenge is the payload returned to the client. The answer stays server-side
+// as a hash (glyph) or a number (orbit).
 type Challenge struct {
 	ChallengeID string `json:"challenge_id"`
 	Kind        string `json:"kind"`
 	Image       string `json:"image"` // data:image/svg+xml;base64,...
 	Width       int    `json:"width,omitempty"`
 	Height      int    `json:"height,omitempty"`
+	Prompt      string `json:"prompt"`
 	ExpiresIn   int    `json:"expires_in"`
 }
 
-var captchaChars = []rune("23456789ABCDEFGHJKLMNPQRSTUVWXYZ")
+var glyphChars = []rune("23456789ABCDEFGHJKLMNPQRSTUVWXYZ")
 
-// NewChallenge issues a server-side captcha challenge. The expected answer is
-// never sent to the client: only a hash is stored.
+// NewChallenge issues a server-side challenge bound to the requesting IP.
 func (s *Service) NewChallenge(ctx context.Context, kind, ip string) (*Challenge, error) {
-	if kind != "graph" && kind != "slider" {
+	kind = normalizeCaptchaKind(kind)
+	if kind == "" {
 		return nil, Invalid("unsupported captcha kind")
 	}
-	// One outstanding challenge per IP keeps the surface small.
-	slotKey := "captcha:slot:" + ip
-	if ok, _ := s.Cache.SetNX(ctx, slotKey, "1", 60*time.Second); !ok {
-		return nil, fmt.Errorf("%w: captcha already requested, retry in a minute", ErrConflict)
+	// A burst limit, not a one-at-a-time lock: filling the same form twice
+	// (request a code, then submit) legitimately needs two challenges.
+	if ip != "" {
+		if _, banned := s.Cache.Get(ctx, "captcha:ban:"+ip); banned {
+			return nil, fmt.Errorf("%w: too many failed captchas, retry later", ErrForbidden)
+		}
+		if n, _ := s.Cache.Incr(ctx, "captcha:slot:"+ip, time.Minute); n > 6 {
+			return nil, fmt.Errorf("%w: too many captcha requests, retry in a minute", ErrConflict)
+		}
 	}
 
 	id := uuid.NewString()
 	ch := &Challenge{ChallengeID: id, Kind: kind, ExpiresIn: 300}
+	state := map[string]interface{}{"kind": kind, "ip": ip}
+	seed := rand.Int63()
 
-	state := map[string]interface{}{}
-	if kind == "graph" {
-		n := 4
-		var sb strings.Builder
-		for i := 0; i < n; i++ {
-			sb.WriteRune(captchaChars[rand.Intn(len(captchaChars))])
-		}
-		answer := sb.String()
-		state["answer_hash"] = auth.HashCode(strings.ToUpper(answer), s.Pepper+"|captcha")
-		svg := graphSVG(answer)
-		ch.Image = "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(svg))
-		ch.Width, ch.Height = 160, 56
-		state["answer_hint"] = answer // never serialised to the client
-	} else {
-		width, height := 320, 160
-		target := 90 + rand.Intn(140)
+	switch kind {
+	case CaptchaKindGlyph:
+		answer := randomWord(4)
+		state["answer_hash"] = auth.HashCode(answer, s.Pepper+"|captcha")
+		state["answer_hint"] = answer // used by the test harness, never serialised
+		ch.Image = svgDataURI(glyphGlassSVG(answer, seed))
+		ch.Width, ch.Height = 200, 68
+		ch.Prompt = "输入图中的字符"
+	case CaptchaKindOrbit:
+		// Keep the notch away from the wrap point so the ±8° tolerance stays
+		// unambiguous when the client reports an angle in [0,360).
+		target := 25 + rand.Intn(310)
 		state["target"] = target
-		state["width"] = width
-		svg := sliderSVG(width, height, target)
-		ch.Image = "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(svg))
-		ch.Width, ch.Height = width, height
+		ch.Image = svgDataURI(orbitSVG(target, seed))
+		ch.Width, ch.Height = 240, 240
+		ch.Prompt = "拖动指针，对准圆环上的缺口"
 	}
-	state["ip"] = ip
+
 	blob, _ := json.Marshal(state)
 	if err := s.Cache.Set(ctx, "captcha:"+id, string(blob), 5*time.Minute); err != nil {
 		return nil, err
@@ -76,7 +103,7 @@ func (s *Service) NewChallenge(ctx context.Context, kind, ip string) (*Challenge
 	return ch, nil
 }
 
-// SolveChallenge verifies the client answer and returns a one-time ticket that
+// SolveChallenge verifies the answer and returns a one-time ticket that
 // sensitive endpoints require.
 func (s *Service) SolveChallenge(ctx context.Context, challengeID, answer, ip string) (string, error) {
 	raw, ok := s.Cache.Get(ctx, "captcha:"+challengeID)
@@ -90,28 +117,33 @@ func (s *Service) SolveChallenge(ctx context.Context, challengeID, answer, ip st
 	if stateIP, _ := state["ip"].(string); stateIP != "" && ip != "" && stateIP != ip {
 		return "", Invalid("captcha was issued to a different client")
 	}
-	kind := "graph"
-	if _, ok := state["target"]; ok {
-		kind = "slider"
-	}
-	switch kind {
-	case "graph":
+
+	kind, _ := state["kind"].(string)
+	switch normalizeCaptchaKind(kind) {
+	case CaptchaKindGlyph:
 		want, _ := state["answer_hash"].(string)
 		if auth.HashCode(strings.ToUpper(strings.TrimSpace(answer)), s.Pepper+"|captcha") != want {
-			s.bumpChallengeAttempts(ctx, challengeID, ip)
+			s.bumpChallengeAttempts(ctx, ip)
 			return "", Invalid("incorrect captcha answer")
 		}
-	case "slider":
+	case CaptchaKindOrbit:
 		targetF, _ := state["target"].(float64)
 		var submitted float64
 		if _, err := fmt.Sscan(strings.TrimSpace(answer), &submitted); err != nil {
-			return "", Invalid("invalid slider answer")
+			return "", Invalid("invalid dial angle")
 		}
-		if diff := submitted - targetF; diff < -6 || diff > 6 {
-			s.bumpChallengeAttempts(ctx, challengeID, ip)
-			return "", Invalid("slider position incorrect")
+		diff := math.Mod(math.Abs(submitted-targetF), 360)
+		if diff > 180 {
+			diff = 360 - diff
 		}
+		if diff > 8 {
+			s.bumpChallengeAttempts(ctx, ip)
+			return "", Invalid("dial is not aligned with the notch")
+		}
+	default:
+		return "", Invalid("captcha expired")
 	}
+
 	_ = s.Cache.Del(ctx, "captcha:"+challengeID)
 	ticket, err := auth.RandomToken(24)
 	if err != nil {
@@ -122,10 +154,13 @@ func (s *Service) SolveChallenge(ctx context.Context, challengeID, answer, ip st
 	return ticket, nil
 }
 
-func (s *Service) bumpChallengeAttempts(ctx context.Context, id, ip string) {
+func (s *Service) bumpChallengeAttempts(ctx context.Context, ip string) {
+	if ip == "" {
+		return
+	}
 	n, _ := s.Cache.Incr(ctx, "captcha:fail:"+ip, 10*time.Minute)
 	if n >= 10 {
-		_ = s.Cache.Set(ctx, "captcha:slot:"+ip, "1", 10*time.Minute)
+		_ = s.Cache.Set(ctx, "captcha:ban:"+ip, "1", 10*time.Minute)
 	}
 }
 
@@ -146,45 +181,127 @@ func (s *Service) RequireTicket(ctx context.Context, ticket, ip string) error {
 	return nil
 }
 
-func graphSVG(code string) string {
+func randomWord(n int) string {
+	b := make([]rune, n)
+	for i := range b {
+		b[i] = glyphChars[rand.Intn(len(glyphChars))]
+	}
+	return string(b)
+}
+
+func svgDataURI(svg string) string {
+	return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(svg))
+}
+
+// glyphGlassSVG draws the answer as four panes of tinted glass: each character
+// sits in its own slightly rotated shard, cracks run between shards and a
+// specular sweep crosses the tile.
+func glyphGlassSVG(code string, seed int64) string {
+	r := rand.New(rand.NewSource(seed))
+	hue := 190 + r.Intn(80) // cyan → violet, matching the glass UI palette
 	var b strings.Builder
-	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="56" viewBox="0 0 160 56">`)
-	b.WriteString(`<rect width="160" height="56" fill="#f2f4f8"/>`)
-	for i := 0; i < 4; i++ {
-		x1 := rand.Intn(160)
-		y1 := rand.Intn(56)
-		x2 := rand.Intn(160)
-		y2 := rand.Intn(56)
-		fmt.Fprintf(&b, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#c9d2e3" stroke-width="1"/>`, x1, y1, x2, y2)
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="68" viewBox="0 0 200 68">`)
+	b.WriteString(`<defs>`)
+	fmt.Fprintf(&b, `<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%%" stop-color="hsl(%d,42%%,19%%)"/><stop offset="100%%" stop-color="hsl(%d,46%%,11%%)"/></linearGradient>`, hue, hue+18)
+	b.WriteString(`<linearGradient id="shine" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.30"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient>`)
+	b.WriteString(`<filter id="soft"><feGaussianBlur stdDeviation="0.6"/></filter>`)
+	b.WriteString(`</defs>`)
+	b.WriteString(`<rect width="200" height="68" rx="14" fill="url(#bg)"/>`)
+
+	// Cracks between panes, seeded so every challenge is cut differently.
+	for i := 1; i < 4; i++ {
+		x := 46*i + r.Intn(9) - 4
+		fmt.Fprintf(&b, `<path d="M%d 4 L%d 22 L%d 40 L%d 64" stroke="hsl(%d,45%%,46%%)" stroke-opacity="0.5" stroke-width="0.9" fill="none"/>`,
+			x, x+r.Intn(6)-3, x+r.Intn(6)-3, x+r.Intn(6)-3, hue)
 	}
-	for i, r := range code {
-		x := 18 + i*35
-		y := 36 + rand.Intn(7) - 3
-		rot := rand.Intn(24) - 12
-		fmt.Fprintf(&b, `<text x="%d" y="%d" font-family="monospace" font-size="28" font-weight="700" fill="#2d3a55" transform="rotate(%d %d %d)">%c</text>`,
-			x, y, rot, x, y, r)
+
+	for i, ch := range code {
+		x0 := i * 46
+		fmt.Fprintf(&b, `<clipPath id="p%d"><rect x="%d" y="2" width="46" height="64" rx="3"/></clipPath>`, i, x0)
+		rot := r.Intn(15) - 7
+		dx := r.Intn(5) - 2
+		dy := r.Intn(6) - 3
+		fmt.Fprintf(&b, `<g clip-path="url(#p%d)" transform="rotate(%d %d 34)">`, i, rot, x0+23)
+		fmt.Fprintf(&b, `<text x="%d" y="47" font-family="Georgia,'Times New Roman',serif" font-size="34" font-weight="700" fill="hsl(%d,72%%,86%%)" opacity="0.95" transform="translate(%d %d) skewX(%d)">%c</text>`,
+			x0+9, hue+10, dx, dy, r.Intn(9)-4, ch)
+		// An offset dark twin gives the glyph an etched, embedded depth.
+		fmt.Fprintf(&b, `<text x="%d" y="48" font-family="Georgia,'Times New Roman',serif" font-size="34" font-weight="700" fill="hsl(%d,60%%,40%%)" opacity="0.5" transform="translate(%d %d)">%c</text>`,
+			x0+10, hue, dx+1, dy+1, ch)
+		b.WriteString(`</g>`)
 	}
-	for i := 0; i < 30; i++ {
-		fmt.Fprintf(&b, `<circle cx="%d" cy="%d" r="1.2" fill="#aeb9cd"/>`, rand.Intn(160), rand.Intn(56))
+
+	// Specular sweep and dust sit on top of the glyphs.
+	fmt.Fprintf(&b, `<rect x="%d" y="-20" width="46" height="108" fill="url(#shine)" transform="rotate(18 100 34)" opacity="0.85"/>`, 18+r.Intn(90))
+	b.WriteString(`<g filter="url(#soft)">`)
+	for i := 0; i < 26; i++ {
+		fmt.Fprintf(&b, `<circle cx="%d" cy="%d" r="%.1f" fill="hsl(%d,60%%,80%%)" opacity="%.2f"/>`,
+			r.Intn(200), r.Intn(68), 0.6+r.Float64()*1.1, hue, 0.1+r.Float64()*0.3)
 	}
+	b.WriteString(`</g>`)
+	fmt.Fprintf(&b, `<rect x="0.5" y="0.5" width="199" height="67" rx="14" fill="none" stroke="hsl(%d,50%%,60%%)" stroke-opacity="0.35"/>`, hue)
 	b.WriteString(`</svg>`)
 	return b.String()
 }
 
-func sliderSVG(width, height, target int) string {
+// orbitSVG draws the dial: ticked rings, seeded decorative arcs, a notch cut at
+// the target angle and a hub with the site mark. The needle is drawn by the
+// client, so the image alone never reveals the answer.
+func orbitSVG(target int, seed int64) string {
+	r := rand.New(rand.NewSource(seed))
+	hue := 185 + r.Intn(60)
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">`, width, height, width, height)
-	b.WriteString(`<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">`)
-	b.WriteString(`<stop offset="0%" stop-color="#dfe7f5"/><stop offset="100%" stop-color="#f6f1e7"/></linearGradient></defs>`)
-	fmt.Fprintf(&b, `<rect width="%d" height="%d" fill="url(#g)"/>`, width, height)
-	for i := 0; i < 18; i++ {
-		fmt.Fprintf(&b, `<circle cx="%d" cy="%d" r="%d" fill="#ffffff" opacity="0.55"/>`,
-			rand.Intn(width), rand.Intn(height), 6+rand.Intn(18))
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">`)
+	b.WriteString(`<defs>`)
+	fmt.Fprintf(&b, `<radialGradient id="core" cx="0.38" cy="0.34" r="0.8"><stop offset="0%%" stop-color="hsl(%d,44%%,26%%)"/><stop offset="100%%" stop-color="hsl(%d,50%%,10%%)"/></radialGradient>`, hue, hue+10)
+	fmt.Fprintf(&b, `<linearGradient id="arc" x1="0" y1="0" x2="1" y2="1"><stop offset="0%%" stop-color="hsl(%d,88%%,70%%)"/><stop offset="100%%" stop-color="hsl(%d,80%%,55%%)"/></linearGradient>`, hue+15, hue+70)
+	b.WriteString(`</defs>`)
+	b.WriteString(`<rect width="240" height="240" rx="120" fill="url(#core)"/>`)
+
+	// Ticks every 6°, longer and brighter every 30°.
+	for a := 0; a < 360; a += 6 {
+		long := a%30 == 0
+		inner, outer, op, width := 108.0, 114.0, 0.35, 0.9
+		if long {
+			inner, outer, op, width = 103, 116, 0.75, 1.6
+		}
+		rad := float64(a) * math.Pi / 180
+		x1 := 120 + inner*math.Cos(rad)
+		y1 := 120 + inner*math.Sin(rad)
+		x2 := 120 + outer*math.Cos(rad)
+		y2 := 120 + outer*math.Sin(rad)
+		fmt.Fprintf(&b, `<line x1="%.2f" y1="%.2f" x2="%.2f" y2="%.2f" stroke="hsl(%d,40%%,78%%)" stroke-opacity="%.2f" stroke-width="%.1f"/>`,
+			x1, y1, x2, y2, hue, op, width)
 	}
-	path := "M0 120 Q 60 90 120 118 T 240 126 T 320 110"
-	b.WriteString(`<path d="` + path + `" stroke="#b9c6de" fill="none" stroke-width="2"/>`)
-	// The notch the piece must line up with.
-	fmt.Fprintf(&b, `<rect x="%d" y="60" width="26" height="26" rx="6" fill="#ffffff" stroke="#7d8db3" stroke-dasharray="3 3"/>`, target)
+
+	// Two seeded arcs keep tiles from repeating.
+	for i := 0; i < 2; i++ {
+		start := r.Intn(120)
+		sweep := 90 + r.Intn(120)
+		rad := 86.0
+		a1 := float64(start) * math.Pi / 180
+		a2 := float64(start+sweep) * math.Pi / 180
+		x1 := 120 + rad*math.Cos(a1)
+		y1 := 120 + rad*math.Sin(a1)
+		x2 := 120 + rad*math.Cos(a2)
+		y2 := 120 + rad*math.Sin(a2)
+		large := 0
+		if sweep > 180 {
+			large = 1
+		}
+		fmt.Fprintf(&b, `<path d="M%.2f %.2f A%.1f %.1f 0 %d 1 %.2f %.2f" fill="none" stroke="url(#arc)" stroke-opacity="%.2f" stroke-width="%.1f" stroke-linecap="round"/>`,
+			x1, y1, rad, rad, large, x2, y2, 0.25+r.Float64()*0.3, 1.2+r.Float64()*1.4)
+	}
+
+	// The notch: a bright wedge cut out of the ring at the target angle.
+	fmt.Fprintf(&b, `<g transform="rotate(%d 120 120)">`, target)
+	b.WriteString(`<path d="M120 8 L112 22 L128 22 Z" fill="#ffffff" fill-opacity="0.92"/>`)
+	b.WriteString(`<path d="M120 4 L109 24 L131 24 Z" fill="none" stroke="url(#arc)" stroke-width="2" stroke-linejoin="round"/>`)
+	b.WriteString(`</g>`)
+
+	// Hub.
+	fmt.Fprintf(&b, `<circle cx="120" cy="120" r="52" fill="none" stroke="hsl(%d,45%%,55%%)" stroke-opacity="0.35"/>`, hue)
+	fmt.Fprintf(&b, `<circle cx="120" cy="120" r="34" fill="hsl(%d,50%%,12%%)" stroke="hsl(%d,55%%,62%%)" stroke-opacity="0.45"/>`, hue, hue)
+	fmt.Fprintf(&b, `<text x="120" y="127" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="700" letter-spacing="1" fill="hsl(%d,70%%,85%%)" opacity="0.9">OF</text>`, hue)
 	b.WriteString(`</svg>`)
 	return b.String()
 }

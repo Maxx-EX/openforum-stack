@@ -195,7 +195,11 @@ func (s *Service) RunInstall(ctx context.Context, in InstallInput) (map[string]i
 		"site.locale":          orDefault(in.Locale, "zh-CN"),
 		"site.edition":         orDefault(in.Edition, s.Cfg.App.Edition),
 		"registration.enabled": "true",
-		"site.installed_at":    Now().Format(time.RFC3339),
+		// Human verification is on by default for anonymous registrations.
+		"captcha.required": "true",
+		// Demand an email code only when mail actually works.
+		"registration.email_code": boolSetting(in.MailHost != "" || in.MailFrom != ""),
+		"site.installed_at":       Now().Format(time.RFC3339),
 	}
 	for k, v := range siteSettings {
 		if err := s.upsertSetting(ctx, k, v, admin.ID); err != nil {
@@ -321,7 +325,7 @@ func (s *Service) upsertSetting(ctx context.Context, key, value string, actorID 
 	err := s.DB.WithContext(ctx).Where("key = ?", key).Take(&row).Error
 	if err == gorm.ErrRecordNotFound {
 		return s.DB.WithContext(ctx).Create(&model.SystemSetting{Key: key, Value: value,
-			Group: strings.Split(key, ".")[0], Public: strings.HasPrefix(key, "site."),
+			Group: strings.Split(key, ".")[0], Public: settingIsPublic(key),
 			UpdatedBy: actorID}).Error
 	}
 	if err != nil {
@@ -331,12 +335,21 @@ func (s *Service) upsertSetting(ctx context.Context, key, value string, actorID 
 		Updates(map[string]interface{}{"value": value, "updated_by": actorID}).Error
 }
 
+// boolSetting renders a boolean as the "true"/"false" string settings use.
+func boolSetting(v bool) string {
+	if v {
+		return "true"
+	}
+	return "false"
+}
+
 // SeedBaseline inserts the settings and reference data every instance needs.
 func (s *Service) SeedBaseline(ctx context.Context) {
 	defaults := map[string]string{
 		"site.name": "OpenForum", "site.description": "An open community for builders",
 		"site.locale": "zh-CN", "site.theme": "system",
 		"registration.enabled": "true", "registration.require_email": "true",
+		"registration.email_code": "false", "captcha.required": "true",
 		"post.max_length": "50000", "comment.max_length": "5000",
 		"moderation.mode": "ai_assist", "upload.max_size_mb": "32",
 		"feed.hot_half_life_hours": "24", "features.pwa": "true",
@@ -346,7 +359,7 @@ func (s *Service) SeedBaseline(ctx context.Context) {
 		s.DB.WithContext(ctx).Model(&model.SystemSetting{}).Where("key = ?", k).Count(&n)
 		if n == 0 {
 			s.DB.WithContext(ctx).Create(&model.SystemSetting{Key: k, Value: v,
-				Group: strings.Split(k, ".")[0], Public: strings.HasPrefix(k, "site.")})
+				Group: strings.Split(k, ".")[0], Public: settingIsPublic(k)})
 		}
 	}
 	var catCount int64

@@ -128,6 +128,32 @@ async function saveSetting(key: string) {
   })
 }
 
+// Security switches that may not exist yet on older installations: the admin
+// panel upserts them on demand so they can be turned on without the CLI.
+const securityToggles = [
+  { key: 'captcha.required', label: '注册/找回需要人机验证', hint: '开启后匿名写操作必须通过图形或滑块验证' },
+  { key: 'registration.email_code', label: '注册需要邮箱验证码', hint: '需要同时配置可用的邮件服务，否则没人能注册' },
+  { key: 'registration.enabled', label: '允许开放注册', hint: '关闭后仅管理员可创建账号' },
+]
+
+function toggleValue(key: string): string {
+  const row = settings.value.find((s) => s.key === key)
+  return row?.value ?? 'true'
+}
+
+async function setToggle(key: string, on: boolean) {
+  await guard(async () => {
+    await api.put('/admin/settings', { key, value: on ? 'true' : 'false' })
+    const row = settings.value.find((s) => s.key === key)
+    if (row) row.value = on ? 'true' : 'false'
+    else {
+      settings.value.push({ key, value: on ? 'true' : 'false', group: key.split('.')[0] })
+      settingDraft.value[key] = on ? 'true' : 'false'
+    }
+    ui.toast(`${key} 已${on ? '开启' : '关闭'}`, 'success')
+  })
+}
+
 function switchTab(t: Tab) {
   tab.value = t
   loadTab()
@@ -275,6 +301,18 @@ onMounted(loadTab)
         </template>
 
         <template v-else-if="tab === 'settings'">
+          <section class="card card--pad" style="margin-bottom: 14px">
+            <h3 style="margin: 0 0 10px; font-size: 14px">安全与注册</h3>
+            <div v-for="t in securityToggles" :key="t.key" class="setting-row" style="padding: 8px 0">
+              <div>
+                <strong style="font-size: 13.5px">{{ t.label }}</strong>
+                <p class="faint" style="margin: 2px 0 0; font-size: 12px">{{ t.hint }}</p>
+              </div>
+              <button class="btn btn--sm" :class="{ 'btn--primary': toggleValue(t.key) === 'true' }" @click="setToggle(t.key, toggleValue(t.key) !== 'true')">
+                {{ toggleValue(t.key) === 'true' ? '已开启' : '已关闭' }}
+              </button>
+            </div>
+          </section>
           <div class="settings-list">
             <div v-for="s in settings" :key="s.key" class="setting-row">
               <div>

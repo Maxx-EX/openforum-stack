@@ -90,6 +90,7 @@ func New(o Options) *gin.Engine {
 		authGroup.POST("/login", h.Login)
 		authGroup.POST("/refresh", h.Refresh)
 	}
+	api.GET("/auth/config", h.AuthConfig)
 	api.POST("/verification/send", middleware.RateLimit(o.Svc.Cache, 2, 10), h.SendVerificationCode)
 	api.POST("/verification/verify", h.VerifyCode)
 	api.GET("/captcha", h.NewCaptcha)
@@ -115,6 +116,9 @@ func New(o Options) *gin.Engine {
 		content.GET("/videos", middleware.ModuleGate(cfg, "video"), h.ListVideos)
 		content.GET("/videos/:id", middleware.ModuleGate(cfg, "video"), h.VideoDetail)
 		content.GET("/plans", h.Plans)
+		// Marketplace catalogue is public; buying needs a session (below).
+		content.GET("/marketplace/listings", middleware.ModuleGate(cfg, "marketplace"), h.ListListings)
+		content.GET("/marketplace/listings/:id", middleware.ModuleGate(cfg, "marketplace"), h.ListingDetail)
 	}
 	r.GET("/hls/:id/*file", h.HLS)
 
@@ -167,6 +171,17 @@ func New(o Options) *gin.Engine {
 		user.POST("/tasks/:code/claim", middleware.ModuleGate(cfg, "points"), h.ClaimTask)
 		user.GET("/badges", h.Badges)
 		user.POST("/badges/:code/visibility", h.ToggleBadgeVisibility)
+
+		market := user.Group("/marketplace", middleware.ModuleGate(cfg, "marketplace"))
+		market.POST("/listings", h.CreateListing)
+		market.PATCH("/listings/:id", h.UpdateListing)
+		market.DELETE("/listings/:id", h.DeleteListing)
+		market.POST("/listings/:id/purchase", middleware.Idempotency(o.Store), h.PurchaseListing)
+		market.GET("/entitlements", h.MyEntitlements)
+		market.GET("/stats", h.SellerStats)
+		// Payment for a marketplace order must work even without the
+		// membership module, so the pay endpoint is mounted here too.
+		market.POST("/orders/:order_no/pay", h.PayOrder)
 
 		user.POST("/orders", middleware.ModuleGate(cfg, "membership"), middleware.Idempotency(o.Store), h.CreateOrder)
 		user.GET("/orders", middleware.ModuleGate(cfg, "membership"), h.MyOrders)

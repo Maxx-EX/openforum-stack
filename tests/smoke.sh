@@ -89,5 +89,24 @@ SW=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/sw.js")
 ROOT=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/")
 [ "$ROOT" = "200" ] && c_ok "SPA index 200" || c_bad "SPA index ($ROOT)"
 
+# Registration requirements must be readable before the form is filled.
+CFG=$(req GET /api/v1/auth/config)
+if [ "$(code_of "$CFG")" = "0" ]; then
+  c_ok "auth config"
+  printf '%s' "$CFG" | grep -q '"captcha_kind"' && c_ok "auth config exposes captcha kind" || c_bad "auth config missing captcha_kind" "$CFG"
+else
+  c_bad "auth config" "$CFG"
+fi
+
+# Both original captcha kinds must draw an SVG tile.
+for KIND in glyph orbit; do
+  CAP=$(req GET "/api/v1/captcha?kind=$KIND")
+  if [ "$(code_of "$CAP")" = "0" ] && printf '%s' "$CAP" | grep -q 'data:image/svg+xml;base64,'; then
+    c_ok "captcha $KIND"
+  else
+    c_bad "captcha $KIND" "$CAP"
+  fi
+done
+
 echo "== passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

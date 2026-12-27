@@ -338,3 +338,44 @@ type PushSubscription struct {
 	LastError string     `gorm:"size:255" json:"last_error"`
 	LastSeen  *time.Time `json:"last_seen_at"`
 }
+
+// Listing is a paid item sold on the marketplace. OpenForum deliberately keeps
+// the catalogue tied to existing content instead of shipping physical goods:
+// a listing points at a post or a channel and unlocks it after purchase.
+type Listing struct {
+	Base
+	PublicID     string     `gorm:"size:36;uniqueIndex" json:"public_id"`
+	SellerID     uint64     `gorm:"index;not null" json:"seller_id"`
+	Title        string     `gorm:"size:190;not null" json:"title"`
+	Summary      string     `gorm:"size:512" json:"summary"`
+	CoverURL     string     `gorm:"size:512" json:"cover_url"`
+	Kind         string     `gorm:"size:16;index;not null" json:"kind"` // post|channel
+	TargetID     uint64     `gorm:"index;not null" json:"target_id"`
+	PriceCents   int64      `gorm:"default:0" json:"price_cents"`
+	Currency     string     `gorm:"size:8;default:CNY" json:"currency"`
+	Status       string     `gorm:"size:16;index;default:draft" json:"status"` // draft|active|archived
+	Sales        int64      `gorm:"default:0" json:"sales"`
+	RevenueCents int64      `gorm:"default:0" json:"revenue_cents"`
+	SoldAt       *time.Time `json:"sold_at,omitempty"`
+}
+
+// Marketplace listing status values.
+const (
+	ListingDraft    = "draft"
+	ListingActive   = "active"
+	ListingArchived = "archived"
+)
+
+// Entitlement grants a user access to a paid target after a completed order.
+// The unique key makes fulfilment idempotent, so a replayed payment webhook
+// cannot create duplicates.
+type Entitlement struct {
+	Base
+	UserID    uint64     `gorm:"uniqueIndex:idx_ent_user_target;not null" json:"user_id"`
+	Kind      string     `gorm:"size:16;uniqueIndex:idx_ent_user_target;not null" json:"kind"`
+	TargetID  uint64     `gorm:"uniqueIndex:idx_ent_user_target;not null" json:"target_id"`
+	ListingID uint64     `gorm:"index" json:"listing_id"`
+	OrderID   uint64     `gorm:"index" json:"order_id"`
+	GrantedAt time.Time  `json:"granted_at"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+}

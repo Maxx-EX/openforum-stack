@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -40,44 +41,47 @@ func codeKey(channel, target, purpose string) string {
 //
 // Rules (spec ch.4): 6 digits, 5 min TTL, 60s resend cooldown, 10 sends per
 // target per day, 20 sends per IP per hour, 5 wrong attempts invalidate.
-func (s *Service) SendCode(ctx context.Context, channel, target, purpose, ip string) error {
+// The first return value is a development-only echo of the code. It is filled
+// only when no delivery provider is configured and the instance is not in
+// production, so local installs can be exercised end to end.
+func (s *Service) SendCode(ctx context.Context, channel, target, purpose, ip string) (string, error) {
 	channel = strings.ToLower(strings.TrimSpace(channel))
 	target = strings.TrimSpace(target)
 	if channel != "email" && channel != "sms" {
-		return Invalid("unsupported channel")
+		return "", Invalid("unsupported channel")
 	}
 	if !validPurposes[purpose] {
-		return Invalid("unsupported purpose")
+		return "", Invalid("unsupported purpose")
 	}
 	if channel == "email" && !emailRe.MatchString(target) {
-		return Invalid("invalid email address")
+		return "", Invalid("invalid email address")
 	}
 	if channel == "sms" && !phoneRe.MatchString(target) {
-		return Invalid("invalid phone number")
+		return "", Invalid("invalid phone number")
 	}
 
 	if _, ok := s.Cache.Get(ctx, "vcode:cool:"+channel+":"+strings.ToLower(target)); ok {
-		return fmt.Errorf("%w: please wait before requesting another code", ErrConflict)
+		return "", fmt.Errorf("%w: please wait before requesting another code", ErrConflict)
 	}
 	dailyKey := "vcode:daily:" + channel + ":" + strings.ToLower(target) + ":" + Now().Format("2006-01-02")
 	if n, _ := s.Cache.Incr(ctx, dailyKey, 24*time.Hour); n > 10 {
-		return fmt.Errorf("%w: daily verification limit reached", ErrForbidden)
+		return "", fmt.Errorf("%w: daily verification limit reached", ErrForbidden)
 	}
 	if ip != "" {
 		ipKey := "vcode:ip:" + ip + ":" + Now().Format("2006-01-02T15")
 		if n, _ := s.Cache.Incr(ctx, ipKey, 2*time.Hour); n > 20 {
-			return fmt.Errorf("%w: too many verification requests from this address", ErrForbidden)
+			return "", fmt.Errorf("%w: too many verification requests from this address", ErrForbidden)
 		}
 	}
 
 	code, err := auth.NumericCode(6)
 	if err != nil {
-		return err
+		return "", err
 	}
 	state := codeState{Hash: auth.HashCode(code, s.Pepper), Purpose: purpose}
 	blob, _ := json.Marshal(state)
 	if err := s.Cache.Set(ctx, codeKey(channel, target, purpose), string(blob), 5*time.Minute); err != nil {
-		return err
+		return "", err
 	}
 	_ = s.Cache.Set(ctx, "vcode:cool:"+channel+":"+strings.ToLower(target), "1", 60*time.Second)
 
@@ -87,27 +91,45 @@ func (s *Service) SendCode(ctx context.Context, channel, target, purpose, ip str
 		ExpiresAt: Now().Add(5 * time.Minute),
 	}
 	if err := s.DB.WithContext(ctx).Create(&row).Error; err != nil {
-		return err
+		return "", err
 	}
 
 	switch channel {
 	case "email":
 		if s.Mail == nil || !s.Mail.Configured() {
-			return fmt.Errorf("%w: email delivery is not configured on this instance", ErrNotConfigured)
+			// A dev instance without SMTP still needs to be testable. The code is
+			// logged and echoed to the caller instead of being mailed; production
+			// refuses so nobody can register against a broken mail setup.
+			if s.Cfg.App.Env != "production" && s.Cfg.App.Env != "prod" {
+				slog.WarnContext(ctx, "mail not configured, returning development code",
+					"target", target, "purpose", purpose, "code", code)
+				return code, nil
+			}
+			return "", fmt.Errorf("%w: email delivery is not configured on this instance", ErrNotConfigured)
 		}
 		subject, html, text := s.codeEmail(purpose, code)
 		if err := s.Mail.Send(ctx, target, subject, html, text); err != nil {
-			return err
+			return "", err
+		}
+		// The log driver is a development sink: nothing reaches an inbox, so the
+		// code is echoed back to keep local sign-up testable.
+		if s.Mail.Driver() == "log" && s.Cfg.App.Env != "production" && s.Cfg.App.Env != "prod" {
+			return code, nil
 		}
 	case "sms":
 		if s.SMS == nil || !s.SMS.Configured() {
-			return fmt.Errorf("%w: sms delivery is not configured on this instance", ErrNotConfigured)
+			if s.Cfg.App.Env != "production" && s.Cfg.App.Env != "prod" {
+				slog.WarnContext(ctx, "sms not configured, returning development code",
+					"target", target, "purpose", purpose, "code", code)
+				return code, nil
+			}
+			return "", fmt.Errorf("%w: sms delivery is not configured on this instance", ErrNotConfigured)
 		}
 		if err := s.SMS.SendCode(ctx, target, code, purpose); err != nil {
-			return err
+			return "", err
 		}
 	}
-	return nil
+	return "", nil
 }
 
 // ErrNotConfigured means an external provider has no credentials.

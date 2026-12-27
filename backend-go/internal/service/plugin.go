@@ -18,21 +18,21 @@ import (
 
 // PluginManifest is the plugin-sdk descriptor validated on install.
 type PluginManifest struct {
-	Slug         string            `json:"slug"`
-	Name         string            `json:"name"`
-	Version      string            `json:"version"`
-	MinCore      string            `json:"min_core"`
-	Author       string            `json:"author"`
-	Homepage     string            `json:"homepage"`
-	Description  string            `json:"description"`
-	IconURL      string            `json:"icon_url"`
-	Permissions  []string          `json:"permissions"`
-	Entry        string            `json:"entry"`
-	AdminOnly    bool              `json:"admin_only"`
-	Extra        map[string]string `json:"extra"`
-	Checksum     string            `json:"checksum"`
-	Signature    string            `json:"signature"`
-	Changelog    string            `json:"changelog"`
+	Slug        string            `json:"slug"`
+	Name        string            `json:"name"`
+	Version     string            `json:"version"`
+	MinCore     string            `json:"min_core"`
+	Author      string            `json:"author"`
+	Homepage    string            `json:"homepage"`
+	Description string            `json:"description"`
+	IconURL     string            `json:"icon_url"`
+	Permissions []string          `json:"permissions"`
+	Entry       string            `json:"entry"`
+	AdminOnly   bool              `json:"admin_only"`
+	Extra       map[string]string `json:"extra"`
+	Checksum    string            `json:"checksum"`
+	Signature   string            `json:"signature"`
+	Changelog   string            `json:"changelog"`
 }
 
 // allowedScopes is the closed permission vocabulary; anything else is rejected.

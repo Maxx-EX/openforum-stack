@@ -53,6 +53,8 @@ export interface Post {
   liked?: boolean
   favorited?: boolean
   can_edit?: boolean
+  locked?: boolean
+  paywall?: Paywall | null
   author_name?: string
   author_avatar?: string
 }
@@ -164,11 +166,90 @@ export interface AuthResult {
   user: PublicUser
 }
 
+/** A paid (or free) offer on a post or channel. */
+export interface Listing {
+  id: number
+  public_id: string
+  seller_id: number
+  title: string
+  summary: string
+  cover_url: string
+  kind: 'post' | 'channel'
+  target_id: number
+  price_cents: number
+  currency: string
+  status: 'draft' | 'active' | 'archived'
+  sales: number
+  revenue_cents: number
+  created_at?: string
+  seller_name?: string
+  seller_avatar?: string
+  target_title?: string
+  target_url?: string
+  owned?: boolean
+  is_seller?: boolean
+  purchases?: number
+}
+
+/** Buy card attached to a locked post. */
+export interface Paywall {
+  listing_id: number
+  public_id: string
+  title: string
+  price_cents: number
+  currency: string
+  seller_id: number
+  seller_name: string
+}
+
+export interface Entitlement {
+  id: number
+  kind: string
+  target_id: number
+  listing_id: number
+  order_id: number
+  granted_at: string
+  expires_at?: string | null
+  listing?: Listing
+}
+
+export const marketplaceApi = {
+  listings: (params: Record<string, unknown> = {}) => api.get<Paged<Listing>>('/marketplace/listings', params),
+  listing: (id: string | number) => api.get<Listing>(`/marketplace/listings/${id}`),
+  create: (payload: Record<string, unknown>) => api.post<Listing>('/marketplace/listings', payload),
+  update: (id: number, payload: Record<string, unknown>) => api.patch<Listing>(`/marketplace/listings/${id}`, payload),
+  archive: (id: number) => api.del(`/marketplace/listings/${id}`),
+  purchase: (id: number) => api.post<Record<string, any>>(`/marketplace/listings/${id}/purchase`),
+  pay: (orderNo: string, provider = 'manual') =>
+    api.post<Record<string, any>>(`/marketplace/orders/${orderNo}/pay`, { provider }),
+  entitlements: () => api.get<Paged<Entitlement>>('/marketplace/entitlements'),
+  stats: () => api.get<{ listings: number; active: number; sales: number; revenue_cents: number; purchases?: number }>('/marketplace/stats'),
+}
+
 export const authApi = {
   login: (identifier: string, password: string, totp = '') =>
     api.post<AuthResult>('/auth/login', { identifier, password, totp_code: totp, device_id: localStorage.getItem('of.device') || '' }),
-  register: (payload: { username: string; email: string; password: string; agree_terms: boolean }) =>
-    api.post<AuthResult>('/auth/register', payload),
+  config: () =>
+    api.get<{
+      registration_enabled: boolean
+      email_code_required: boolean
+      captcha_required: boolean
+      captcha_kind: 'glyph' | 'orbit'
+      mail_configured: boolean
+      mail_driver: string
+      sms_configured: boolean
+      password_min_length: number
+      invite_required: boolean
+      terms_required: boolean
+    }>('/auth/config'),
+  register: (payload: {
+    username: string
+    email: string
+    password: string
+    agree_terms: boolean
+    code?: string
+    captcha_ticket?: string
+  }) => api.post<AuthResult>('/auth/register', payload),
   logout: () => api.post<{ logged_out: boolean }>('/auth/logout'),
   me: () => api.get<PublicUser>('/me'),
   updateProfile: (payload: Record<string, unknown>) => api.patch('/me/profile', payload),
@@ -176,6 +257,28 @@ export const authApi = {
   changePassword: (old_password: string, new_password: string) =>
     api.post('/auth/password', { old_password, new_password }),
 };
+
+export interface CaptchaChallenge {
+  challenge_id: string
+  kind: 'glyph' | 'orbit'
+  image: string
+  width?: number
+  height?: number
+  prompt: string
+  expires_in: number
+}
+
+export const captchaApi = {
+  new: (kind: 'glyph' | 'orbit' = 'glyph') => api.get<CaptchaChallenge>('/captcha', { kind }),
+  solve: (challenge_id: string, answer: string) => api.post<{ ticket: string; expires_in: number }>('/captcha/solve', { challenge_id, answer }),
+}
+
+export const verificationApi = {
+  send: (payload: { channel: 'email' | 'sms'; target: string; purpose: string; captcha_ticket?: string }) =>
+    api.post<{ sent: boolean; expires_in?: number; dev_code?: string }>('/verification/send', payload),
+  verify: (payload: { channel: string; target: string; purpose: string; code: string }) =>
+    api.post<{ valid: boolean }>('/verification/verify', payload),
+}
 
 export const contentApi = {
   categories: () => api.get<Category[]>('/categories'),

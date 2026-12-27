@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import CaptchaField from '@/components/CaptchaField.vue'
+import { authApi, verificationApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/api/http'
 import { useUiStore } from '@/stores/ui'
@@ -15,6 +17,73 @@ const password = ref('')
 const confirm = ref('')
 const agree = ref(false)
 const error = ref('')
+const code = ref('')
+const captchaTicket = ref('')
+const captchaRef = ref<InstanceType<typeof CaptchaField> | null>(null)
+
+const config = reactive({
+  ready: false,
+  registration_enabled: true,
+  email_code_required: false,
+  captcha_required: true,
+  captcha_kind: 'glyph' as 'glyph' | 'orbit',
+  mail_configured: false,
+  mail_driver: '',
+  password_min_length: 8,
+})
+
+const sending = ref(false)
+const cooldown = ref(0)
+const devCode = ref('')
+let timer: number | null = null
+
+function startCooldown(seconds = 60) {
+  cooldown.value = seconds
+  if (timer) window.clearInterval(timer)
+  timer = window.setInterval(() => {
+    if (cooldown.value <= 1) {
+      cooldown.value = 0
+      if (timer) window.clearInterval(timer)
+      timer = null
+    } else {
+      cooldown.value -= 1
+    }
+  }, 1000)
+}
+
+async function sendCode() {
+  error.value = ''
+  if (!email.value.trim()) {
+    error.value = '请先填写邮箱'
+    return
+  }
+  if (config.captcha_required && !captchaTicket.value) {
+    error.value = '请先完成人机验证再获取验证码'
+    return
+  }
+  sending.value = true
+  try {
+    const res = await verificationApi.send({
+      channel: 'email',
+      target: email.value.trim(),
+      purpose: 'register',
+      captcha_ticket: captchaTicket.value,
+    })
+    ui.toast('验证码已发送，5 分钟内有效', 'success')
+    if (res.dev_code) {
+      devCode.value = res.dev_code
+      code.value = res.dev_code
+    }
+    startCooldown(60)
+    // The ticket was consumed by the send call.
+    await captchaRef.value?.refresh()
+  } catch (e) {
+    error.value = errorMessage(e)
+    await captchaRef.value?.refresh()
+  } finally {
+    sending.value = false
+  }
+}
 
 const strength = computed(() => {
   const v = password.value
@@ -27,6 +96,17 @@ const strength = computed(() => {
 })
 const strengthLabel = computed(() => ['太短', '偏弱', '一般', '不错', '很强'][strength.value])
 
+onMounted(async () => {
+  try {
+    Object.assign(config, await authApi.config(), { ready: true })
+  } catch {
+    config.ready = true
+  }
+})
+onUnmounted(() => {
+  if (timer) window.clearInterval(timer)
+})
+
 async function submit() {
   error.value = ''
   if (password.value !== confirm.value) {
@@ -37,12 +117,36 @@ async function submit() {
     error.value = '请先同意社区规范'
     return
   }
+  if (username.value.trim().length < 3) {
+    error.value = '用户名至少 3 位'
+    return
+  }
+  if (password.value.length < config.password_min_length) {
+    error.value = `密码至少 ${config.password_min_length} 位`
+    return
+  }
+  if (config.email_code_required && !code.value.trim()) {
+    error.value = '请填写邮箱验证码'
+    return
+  }
+  if (config.captcha_required && !captchaTicket.value) {
+    error.value = '请先完成人机验证'
+    return
+  }
   try {
-    await auth.register({ username: username.value.trim(), email: email.value.trim(), password: password.value, agree_terms: true })
+    await auth.register({
+      username: username.value.trim(),
+      email: email.value.trim(),
+      password: password.value,
+      agree_terms: true,
+      code: code.value.trim() || undefined,
+      captcha_ticket: captchaTicket.value || undefined,
+    })
     ui.toast('注册成功，欢迎加入', 'success')
     router.replace('/')
   } catch (e) {
     error.value = errorMessage(e)
+    await captchaRef.value?.refresh()
   }
 }
 </script>
@@ -61,6 +165,9 @@ async function submit() {
     <section class="auth__panel">
       <div class="auth__card">
         <h2>创建账号</h2>
+        <p v-if="config.ready && !config.registration_enabled" class="err">
+          本站当前关闭了注册，请联系管理员开通账号。
+        </p>
         <form @submit.prevent="submit">
           <div class="field">
             <label for="u">用户名</label>
@@ -71,6 +178,21 @@ async function submit() {
             <input id="e" v-model="email" type="email" class="input" autocomplete="email" placeholder="you@example.com" required />
           </div>
           <div class="field">
+            <label for="code">邮箱验证码</label>
+            <div class="row" style="gap: 8px">
+              <input id="code" v-model="code" class="input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" :placeholder="config.email_code_required ? '必填，6 位数字' : '可选，用于验证邮箱'" />
+              <button type="button" class="btn btn--sm btn--ghost" :disabled="sending || cooldown > 0" @click="sendCode">
+                {{ cooldown > 0 ? `${cooldown}s` : sending ? '发送中…' : '获取验证码' }}
+              </button>
+            </div>
+            <p v-if="devCode" class="faint" style="font-size: 11.5px; margin: 4px 0 0">
+              开发模式：未配置邮件服务，验证码已返回并自动填入（{{ devCode }}）
+            </p>
+            <p v-else-if="config.mail_driver === 'log'" class="faint" style="font-size: 11.5px; margin: 4px 0 0">
+              当前实例使用日志邮件驱动，验证码会打印在服务器日志中
+            </p>
+          </div>
+          <div class="field">
             <label for="p">密码</label>
             <input id="p" v-model="password" type="password" class="input" autocomplete="new-password" placeholder="至少 8 位，包含字母与数字" required />
             <div class="meter"><i :style="{ width: `${strength * 25}%` }" /><span class="faint">{{ strengthLabel }}</span></div>
@@ -78,6 +200,10 @@ async function submit() {
           <div class="field">
             <label for="c">确认密码</label>
             <input id="c" v-model="confirm" type="password" class="input" autocomplete="new-password" required />
+          </div>
+          <div v-if="config.captcha_required" class="field">
+            <label>人机验证</label>
+            <CaptchaField ref="captchaRef" :kind="config.captcha_kind" @update:ticket="captchaTicket = $event" />
           </div>
           <label class="agree">
             <input v-model="agree" type="checkbox" />

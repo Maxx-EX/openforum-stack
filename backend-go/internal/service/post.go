@@ -40,6 +40,8 @@ type PostView struct {
 	Liked        bool     `json:"liked"`
 	Favorited    bool     `json:"favorited"`
 	CanEdit      bool     `json:"can_edit"`
+	Locked       bool     `json:"locked"`
+	Paywall      *Paywall `json:"paywall,omitempty"`
 }
 
 const (
@@ -400,7 +402,22 @@ func (s *Service) PostDetail(ctx context.Context, viewerID, postID uint64, publi
 			UpdateColumn("view_count", gorm.Expr("view_count + 1"))
 		p.ViewCount++
 	}
-	return s.decoratePosts(ctx, viewerID, []model.Post{p})
+	view, err := s.decoratePosts(ctx, viewerID, []model.Post{p})
+	if err != nil {
+		return nil, err
+	}
+	// Paid post: the body and summary stay server-side until an entitlement
+	// exists. The client gets a paywall card instead of the content.
+	if !view.CanEdit && s.Cfg.ModuleEnabled("marketplace") {
+		if pw := s.PaywallFor(ctx, viewerID, &p); pw != nil {
+			view.Locked = true
+			view.Paywall = pw
+			view.ContentHTML = ""
+			view.ContentText = ""
+			view.Summary = ""
+		}
+	}
+	return view, nil
 }
 
 func (s *Service) decoratePosts(ctx context.Context, viewerID uint64, posts []model.Post) (*PostView, error) {
