@@ -343,7 +343,7 @@ func (s *Service) UpdateProfile(ctx context.Context, userID uint64, in ProfileIn
 		if len([]rune(n)) < 1 || len([]rune(n)) > 32 {
 			return nil, Invalid("nickname must be 1-32 characters")
 		}
-		updates["nickname"] = s.San.Text(n)
+		updates["nickname"] = s.MaskText(ctx, s.San.Text(n))
 	}
 	if in.AvatarURL != nil {
 		updates["avatar_url"] = *in.AvatarURL
@@ -352,10 +352,10 @@ func (s *Service) UpdateProfile(ctx context.Context, userID uint64, in ProfileIn
 		updates["background_url"] = *in.BackgroundURL
 	}
 	if in.Signature != nil {
-		updates["signature"] = truncate(s.San.Text(*in.Signature), 180)
+		updates["signature"] = s.MaskText(ctx, truncate(s.San.Text(*in.Signature), 180))
 	}
 	if in.Bio != nil {
-		updates["bio"] = truncate(s.San.Text(*in.Bio), 2000)
+		updates["bio"] = s.MaskText(ctx, truncate(s.San.Text(*in.Bio), 2000))
 	}
 	if in.Gender != nil {
 		if *in.Gender != "male" && *in.Gender != "female" && *in.Gender != "other" && *in.Gender != "" {

@@ -185,6 +185,9 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, ip, ua, device
 	}
 
 	s.AwardPoints(ctx, u.ID, 20, "register", "user", u.ID, "welcome")
+	// Official accounts are followed by default so a new member lands on a
+	// home feed that already carries announcements.
+	s.AutoFollowOfficials(ctx, u.ID)
 	s.publishEvent(ctx, "user.registered", map[string]interface{}{"user_id": u.ID, "username": u.Username})
 	return s.issueSession(ctx, &u, ip, ua, deviceID)
 }
@@ -202,6 +205,13 @@ func (s *Service) Login(ctx context.Context, identifier, password, totpCode, ip,
 	if identifier == "" || password == "" {
 		return nil, Invalid("credentials required")
 	}
+	// A per-IP budget sits in front of the per-account one: rotating usernames
+	// from a single host is the cheapest form of credential stuffing.
+	if n, _ := s.Cache.Get(ctx, "login:ip:"+ip); n != "" {
+		if v, err := strconv.Atoi(n); err == nil && v >= 30 {
+			return nil, ErrRateLimited
+		}
+	}
 	lockKey := "login:fail:" + strings.ToLower(identifier) + ":" + ip
 	if n, ok := s.Cache.Get(ctx, lockKey); ok && n == "locked" {
 		return nil, fmt.Errorf("%w: too many failed attempts, try again later", ErrForbidden)
@@ -211,6 +221,9 @@ func (s *Service) Login(ctx context.Context, identifier, password, totpCode, ip,
 	// credential stuffing that rotates through leaked password lists.
 	if int64(s.failedLogins(ctx, identifier, ip)) >= s.settingInt(ctx, "security.login_captcha_threshold", 5) {
 		if err := s.RequireTicket(ctx, captchaTicket, ip); err != nil {
+			// Refused attempts still consume the address budget, otherwise an
+			// attacker simply parks on the captcha prompt and keeps guessing.
+			s.Cache.Incr(ctx, "login:ip:"+ip, 10*time.Minute)
 			return nil, ErrCaptchaRequired
 		}
 	}
@@ -270,6 +283,9 @@ func (s *Service) failedLogins(ctx context.Context, identifier, ip string) int {
 	return 0
 }
 
+// ErrRateLimited is returned when an IP burns through its failed-login budget.
+var ErrRateLimited = errors.New("too many failed attempts from this address")
+
 // ErrCaptchaRequired tells the client to solve a captcha before retrying.
 var ErrCaptchaRequired = errors.New("captcha required")
 
@@ -300,6 +316,7 @@ func (s *Service) checkSecondFactor(ctx context.Context, u *model.User, code str
 }
 
 func (s *Service) recordFailedLogin(ctx context.Context, userID uint64, identifier, ip string) {
+	s.Cache.Incr(ctx, "login:ip:"+ip, 10*time.Minute)
 	key := "login:fail:" + strings.ToLower(identifier) + ":" + ip
 	n, _ := s.Cache.Incr(ctx, key, 15*time.Minute)
 	if n >= 6 {

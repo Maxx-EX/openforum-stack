@@ -352,6 +352,74 @@ paths:
           $ref: '#/components/responses/Error'
       security:
       - bearerAuth: []
+  /admin/official:
+    get:
+      tags:
+      - admin
+      operationId: get_admin_official
+      summary: 官方账号列表（默认关注）
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/official/backfill:
+    post:
+      tags:
+      - admin
+      operationId: post_admin_official_backfill
+      summary: 让全站用户关注所有官方账号
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/users/{id}/official:
+    post:
+      tags:
+      - admin
+      operationId: post_admin_user_official
+      summary: 设为/取消官方账号（自动补齐关注）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                official:
+                  type: boolean
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
   /admin/moderation:
     get:
       tags:

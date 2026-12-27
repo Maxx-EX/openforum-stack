@@ -19,6 +19,7 @@ import (
 	"github.com/openforum/openforum/backend-go/internal/auth"
 	"github.com/openforum/openforum/backend-go/internal/config"
 	"github.com/openforum/openforum/backend-go/internal/model"
+	"github.com/openforum/openforum/backend-go/internal/moderation"
 	"github.com/openforum/openforum/backend-go/internal/security"
 	"github.com/openforum/openforum/backend-go/internal/store"
 )
@@ -71,6 +72,10 @@ type Service struct {
 	Pepper string // HMAC pepper for verification codes
 
 	mailMu sync.RWMutex // guards Mail, which admins can swap at runtime
+
+	filterMu      sync.RWMutex // guards the compiled word filter
+	filter        *moderation.Filter
+	filterVersion string
 
 	installMu chan struct{}
 }

@@ -105,6 +105,8 @@ async function saveMail() {
   }
 }
 const audit = ref<Array<Record<string, any>>>([])
+const official = ref<{ items: Array<Record<string, any>>; auto_follow: boolean }>({ items: [], auto_follow: true })
+const modDraft = ref<Record<string, string>>({ post: 'risk', comment: 'risk' })
 const loading = ref(false)
 const settingDraft = ref<Record<string, string>>({})
 
@@ -141,8 +143,10 @@ async function loadTab() {
     } else if (tab.value === 'users') {
       const res: any = await api.get('/admin/users', { q: userQuery.value || undefined, page: 1, page_size: 30 })
       users.value = res.items
+      official.value = await api.get('/admin/official')
     } else if (tab.value === 'moderation') {
       pending.value = await api.get('/admin/moderation')
+      await loadModPolicy()
     } else if (tab.value === 'reports') {
       const res: any = await api.get('/admin/reports', { status: 'pending', page: 1, page_size: 30 })
       reports.value = res.items
@@ -179,6 +183,35 @@ async function review(kind: 'post' | 'comment', id: number, action: 'approve' | 
     if (kind === 'post') pending.value.posts = pending.value.posts.filter((p: any) => p.id !== id)
     else pending.value.comments = pending.value.comments.filter((c: any) => c.id !== id)
     ui.toast('已处理', 'success')
+  })
+}
+
+async function loadModPolicy() {
+  const rows: any = await api.get('/admin/settings')
+  const pick = (k: string, def: string) => rows.find((r: any) => r.key === k)?.value ?? def
+  modDraft.value = { post: pick('moderation.post_mode', 'risk'), comment: pick('moderation.comment_mode', 'risk') }
+}
+
+async function saveModPolicy() {
+  await guard(async () => {
+    await api.put('/admin/settings', { key: 'moderation.post_mode', value: modDraft.value.post })
+    await api.put('/admin/settings', { key: 'moderation.comment_mode', value: modDraft.value.comment })
+    ui.toast('审核策略已保存', 'success')
+  })
+}
+
+async function markOfficial(id: number, isOfficial: boolean) {
+  await guard(async () => {
+    const res: any = await api.post(`/admin/users/${id}/official`, { official: isOfficial })
+    ui.toast(isOfficial ? `已设为官方账号，新增关注 ${res.follows_created ?? 0}` : '已取消官方账号', 'success')
+    official.value = await api.get('/admin/official')
+  })
+}
+
+async function backfillOfficial() {
+  await guard(async () => {
+    const res: any = await api.post('/admin/official/backfill', {})
+    ui.toast(`已让 ${res.users} 位用户关注官方账号（新增 ${res.follows_created} 条）`, 'success')
   })
 }
 
@@ -294,18 +327,65 @@ onMounted(loadTab)
                 <button v-if="u.status !== 'banned'" class="btn btn--sm btn--danger" @click="setUserStatus(u.id, 'banned')">封禁</button>
                 <button v-else class="btn btn--sm" @click="setUserStatus(u.id, 'normal')">解除</button>
                 <button v-if="u.status === 'normal'" class="btn btn--sm" @click="setUserStatus(u.id, 'muted')">禁言</button>
+                <button class="btn btn--sm" @click="markOfficial(u.id, true)">设为官方</button>
               </span>
             </div>
             <EmptyState v-if="!users.length" title="没有匹配的用户" />
           </div>
+
+          <section class="card card--pad" style="margin-top: 14px">
+            <div class="row row--between">
+              <div>
+                <h3 style="margin: 0 0 4px; font-size: 14px">官方账号 · 全站默认关注</h3>
+                <p class="faint" style="margin: 0; font-size: 12px">
+                  官方账号（{{ official.items.length }} 个）会被新注册用户自动关注；新增官方账号时还会补一次全站关注。
+                </p>
+              </div>
+              <button class="btn btn--sm" @click="backfillOfficial">补齐全站关注</button>
+            </div>
+            <div v-if="official.items.length" class="col" style="gap: 8px; margin-top: 10px">
+              <div v-for="o in official.items" :key="o.id" class="row row--between" style="font-size: 13px">
+                <span><strong>{{ o.username }}</strong> <span class="pill" style="margin-left: 6px">{{ o.role }}</span></span>
+                <span class="row" style="gap: 8px">
+                  <span class="faint">粉丝 {{ o.followers }}</span>
+                  <button class="btn btn--sm btn--danger" @click="markOfficial(o.id, false)">取消官方</button>
+                </span>
+              </div>
+            </div>
+            <p v-else class="faint" style="margin: 10px 0 0; font-size: 12px">还没有官方账号，可在上方用户列表点“设为官方”。</p>
+          </section>
         </template>
 
         <template v-else-if="tab === 'moderation'">
+          <section class="card card--pad" style="margin-bottom: 14px">
+            <h3 style="margin: 0 0 10px; font-size: 14px">审核策略</h3>
+            <div class="row" style="gap: 14px; flex-wrap: wrap">
+              <div class="field" style="flex: 1; min-width: 220px">
+                <label>帖子发布前审核</label>
+                <select v-model="modDraft.post" class="input">
+                  <option value="risk">风控模式：命中词表/AI 才转人工（默认）</option>
+                  <option value="all">先审后发：全部帖子等人工通过（管理团队免审）</option>
+                  <option value="off">不预审：直接发布，词表命中仍拦截</option>
+                </select>
+              </div>
+              <div class="field" style="flex: 1; min-width: 220px">
+                <label>评论审核</label>
+                <select v-model="modDraft.comment" class="input">
+                  <option value="risk">风控模式：命中才挂起（默认）</option>
+                  <option value="all">全部评论等审核（管理团队免审）</option>
+                  <option value="off">直接显示</option>
+                </select>
+              </div>
+            </div>
+            <button class="btn btn--primary btn--sm" style="margin-top: 8px" @click="saveModPolicy">保存策略</button>
+          </section>
           <div class="counts">
             <span class="pill">帖子 {{ pending.counts?.posts ?? 0 }}</span>
             <span class="pill">评论 {{ pending.counts?.comments ?? 0 }}</span>
             <span class="pill">举报 {{ pending.counts?.reports ?? 0 }}</span>
             <span class="pill">认证 {{ pending.counts?.certifications ?? 0 }}</span>
+            <span class="pill">词典规则 {{ pending.dictionary?.rules ?? 0 }}</span>
+            <span class="pill">自定义词 {{ pending.dictionary?.custom_rules ?? 0 }}</span>
           </div>
           <h3 class="sec">待审帖子</h3>
           <EmptyState v-if="!pending.posts?.length" title="没有待审帖子" />

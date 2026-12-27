@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"fmt"
 	"strconv"
 	"time"
 
@@ -410,4 +411,50 @@ func (h *Handler) UninstallPlugin(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, gin.H{"uninstalled": true})
+}
+
+// AdminOfficialList handles GET /admin/official: who is an official account.
+func (h *Handler) AdminOfficialList(c *gin.Context) {
+	ctx := c.Request.Context()
+	ids := h.Svc.OfficialUserIDs(ctx)
+	rows := []gin.H{}
+	for _, id := range ids {
+		u, err := h.Svc.AdminUserBrief(ctx, id)
+		if err != nil {
+			continue
+		}
+		rows = append(rows, gin.H{"id": id, "username": u.Username, "nickname": u.Nickname,
+			"role": u.Role, "verified_type": u.VerifiedType, "followers": u.FollowerCount})
+	}
+	httpx.OK(c, gin.H{"items": rows, "total": len(rows),
+		"auto_follow": h.Svc.SettingBool(ctx, "social.auto_follow_official", true)})
+}
+
+// AdminMarkOfficial handles POST /admin/users/:id/official.
+func (h *Handler) AdminMarkOfficial(c *gin.Context) {
+	idv, ok := id(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		Official bool `json:"official"`
+	}
+	if !h.bind(c, &in) {
+		return
+	}
+	links, err := h.Svc.MarkOfficial(c.Request.Context(), me(c).UserID, idv, in.Official)
+	if err != nil {
+		h.err(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"official": in.Official, "follows_created": links})
+}
+
+// AdminBackfillOfficial handles POST /admin/official/backfill.
+func (h *Handler) AdminBackfillOfficial(c *gin.Context) {
+	users, links := h.Svc.BackfillOfficialFollows(c.Request.Context())
+	h.Svc.Audit(c.Request.Context(), service.AuditEvent{ActorID: me(c).UserID,
+		Action: "official.backfill", TargetType: "system",
+		Detail: fmt.Sprintf("users=%d links=%d", users, links)})
+	httpx.OK(c, gin.H{"users": users, "follows_created": links})
 }

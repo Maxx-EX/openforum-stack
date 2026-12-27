@@ -1,0 +1,68 @@
+# word|level(replace=asterisks, review=hold for a human, block=reject)|category
+fuck|replace|profanity
+fucking|replace|profanity
+shit|replace|profanity
+bitch|replace|profanity
+bastard|replace|profanity
+asshole|replace|profanity
+dickhead|replace|profanity
+motherfucker|replace|profanity
+retard|replace|profanity
+slut|replace|profanity
+whore|replace|profanity
+cunt|replace|profanity
+nigger|block|hate
+faggot|block|hate
+tranny|block|hate
+kill yourself|review|self-harm
+kys|review|self-harm
+porn|review|sexual
+porno|review|sexual
+nsfw video|review|sexual
+sex cam|review|sexual
+escort service|review|sexual
+hookup tonight|review|sexual
+onlyfans leak|review|sexual
+casino|review|gambling
+betting site|review|gambling
+sports betting|review|gambling
+online slots|review|gambling
+roulette bonus|review|gambling
+poker bonus|review|gambling
+crypto casino|review|gambling
+meth|block|drugs
+heroin|block|drugs
+cocaine|block|drugs
+fentanyl|block|drugs
+ecstasy pills|block|drugs
+buy drugs|block|drugs
+drug dealer|review|drugs
+money laundering|block|fraud
+carding|block|fraud
+cvv shop|block|fraud
+fake passport|block|fraud
+counterfeit money|block|fraud
+phishing kit|block|fraud
+ransomware|block|fraud
+keylogger|block|fraud
+botnet|block|fraud
+ddos service|block|fraud
+hack account|review|fraud
+crack software|review|fraud
+warez|review|fraud
+nulled script|review|fraud
+free robux generator|review|scam
+free crypto giveaway|review|scam
+double your bitcoin|block|scam
+guaranteed profit|review|scam
+work from home scam|review|scam
+telegram investment|review|scam
+pump and dump|review|scam
+ponzi|review|scam
+pyramid scheme|review|scam
+bulletproof hosting|block|fraud
+buy followers cheap|review|spam
+seo backlinks cheap|review|spam
+click here to claim|review|spam
+dm me on whatsapp|review|spam
+join my telegram|review|spam

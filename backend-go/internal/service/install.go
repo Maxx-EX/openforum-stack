@@ -352,6 +352,8 @@ func (s *Service) SeedBaseline(ctx context.Context) {
 		"registration.email_code": "false", "captcha.required": "true",
 		"post.max_length": "50000", "comment.max_length": "5000",
 		"moderation.mode": "ai_assist", "upload.max_size_mb": "32",
+		"moderation.post_mode": "risk", "moderation.comment_mode": "risk",
+		"social.auto_follow_official": "true", "social.official_user_ids": "",
 		"feed.hot_half_life_hours": "24", "features.pwa": "true",
 	}
 	for k, v := range defaults {

@@ -32,33 +32,11 @@ type ModerationDecision struct {
 // AI is advisory: a "block" coming only from AI is downgraded to "review" for
 // high-risk categories so a human always confirms.
 func (s *Service) moderate(ctx context.Context, userID uint64, kind, text string) (ModerationDecision, error) {
-	decision := ModerationDecision{Action: ActionAllow, Source: "dictionary"}
-
-	words, err := s.sensitiveWords(ctx)
-	if err != nil {
-		return decision, err
-	}
-	lower := strings.ToLower(text)
-	for _, w := range words {
-		if w.Word == "" {
-			continue
-		}
-		if strings.Contains(lower, strings.ToLower(w.Word)) {
-			decision.Labels = append(decision.Labels, w.Category)
-			switch w.Level {
-			case "block":
-				decision.Action = ActionBlock
-				decision.Reason = "contains blocked term: " + maskWord(w.Word)
-				decision.Source = "dictionary"
-				return decision, nil
-			case "review":
-				if decision.Action != ActionBlock {
-					decision.Action = ActionReview
-					decision.Reason = "contains term requiring review: " + maskWord(w.Word)
-				}
-			}
-		}
-	}
+	// One linear pass over the text: no database round trip, no per-word
+	// Contains loop. A 50k-character post scans in a few milliseconds.
+	masked, hits := s.ScanWords(ctx, text)
+	_ = masked
+	decision := dictionaryDecision(hits)
 
 	if s.AI != nil && s.AI.Enabled() {
 		res, err := s.AI.Moderate(ctx, kind, text)
@@ -139,6 +117,7 @@ func (s *Service) sensitiveWords(ctx context.Context) ([]model.SensitiveWord, er
 // InvalidateModerationCache is called after dictionary edits.
 func (s *Service) InvalidateModerationCache(ctx context.Context) {
 	_ = s.Cache.Del(ctx, "mod:words")
+	s.bumpFilterVersion(ctx)
 }
 
 // AddSensitiveWord inserts a term.
@@ -220,7 +199,8 @@ func (s *Service) ModerationQueue(ctx context.Context, page, size int) (map[stri
 			"posts": total, "comments": commentTotal,
 			"certifications": pendingCerts, "reports": openReports,
 		},
-		"page": slicePage(page, size, total+commentTotal),
+		"page":       slicePage(page, size, total+commentTotal),
+		"dictionary": s.ModerationStats(ctx),
 	}, nil
 }
 

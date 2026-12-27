@@ -277,6 +277,7 @@ func (s *Service) SendMessage(ctx context.Context, senderID, convID uint64, msgT
 	if msgType == model.MsgText {
 		cleanBody = s.San.Text(body)
 		decision, _ := s.moderate(ctx, senderID, "message", cleanBody)
+		cleanBody = s.MaskText(ctx, cleanBody)
 		if decision.Action == "block" {
 			return nil, Invalid("message violates community rules")
 		}

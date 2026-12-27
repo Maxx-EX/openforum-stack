@@ -11,6 +11,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/openforum/openforum/backend-go/internal/middleware"
 	"github.com/openforum/openforum/backend-go/internal/model"
 )
 
@@ -83,26 +84,46 @@ func (s *Service) CreatePost(ctx context.Context, authorID uint64, in PostInput)
 	if len([]rune(text)) > maxPostBody {
 		return nil, Invalid("content too long")
 	}
-	summary := text
-	if len([]rune(summary)) > 200 {
-		summary = string([]rune(summary)[:200]) + "…"
-	}
 
+	// The verdict is reached on the original text; masking happens afterwards,
+	// otherwise the dictionary would be scanning its own asterisks.
 	decision, err := s.moderate(ctx, authorID, "post", in.Title+"\n"+text)
 	if err != nil {
 		return nil, err
 	}
+	title, _ := s.ScanWords(ctx, in.Title)
+	text, _ = s.ScanWords(ctx, text)
+	// The HTML is scanned on its own so an exempt link keeps its path while the
+	// same word elsewhere in the post is still replaced.
+	cleanHTML, _ = s.ScanWords(ctx, cleanHTML)
+	summary := text
+	if len([]rune(summary)) > 200 {
+		summary = string([]rune(summary)[:200]) + "…"
+	}
 	if decision.Action == "block" && status == model.PostPublished {
 		return nil, fmt.Errorf("%w: content violates community rules (%s)", ErrForbidden, decision.Reason)
 	}
-	if decision.Action == "review" {
-		status = model.PostPending
+	// Three pre-publication policies:
+	//   risk (default) – only AI/wordlist hits wait for a human
+	//   all            – every post waits, unless written by staff
+	//   off            – nothing waits; the wordlist block still applies
+	switch s.settingString(ctx, "moderation.post_mode", "risk") {
+	case "all":
+		if status == model.PostPublished && middleware.RoleRank(s.userRole(ctx, authorID)) < 5 {
+			status = model.PostPending
+		}
+	case "off":
+		// keep published even if the assistant suggested a review
+	default:
+		if decision.Action == "review" {
+			status = model.PostPending
+		}
 	}
 
 	now := Now()
 	p := model.Post{
 		PublicID: NewPublicID(), AuthorID: authorID, CategoryID: in.CategoryID,
-		ChannelID: in.ChannelID, Title: in.Title, Summary: summary,
+		ChannelID: in.ChannelID, Title: title, Summary: summary,
 		ContentHTML: cleanHTML, ContentText: text, CoverURL: in.CoverURL,
 		Status: status, Visibility: in.Visibility, Nsfw: in.Nsfw,
 		Tags: mustJSON(in.Tags),
@@ -230,8 +251,13 @@ func (s *Service) UpdatePost(ctx context.Context, actorID uint64, isMod bool, po
 	}
 	cleanHTML := s.San.HTML(in.ContentHTML)
 	text := s.San.Text(in.ContentHTML)
+	// Edits pass through the same filter as creation, so masking cannot be
+	// undone by updating a published post.
+	title, _ := s.ScanWords(ctx, in.Title)
+	text, _ = s.ScanWords(ctx, text)
+	cleanHTML, _ = s.ScanWords(ctx, cleanHTML)
 	updates := map[string]interface{}{
-		"title": in.Title, "content_html": cleanHTML, "content_text": text,
+		"title": title, "content_html": cleanHTML, "content_text": text,
 		"cover_url": in.CoverURL, "visibility": in.Visibility, "nsfw": in.Nsfw,
 		"tags": mustJSON(in.Tags), "category_id": in.CategoryID,
 	}

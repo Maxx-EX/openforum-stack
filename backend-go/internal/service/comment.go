@@ -6,6 +6,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/openforum/openforum/backend-go/internal/middleware"
 	"github.com/openforum/openforum/backend-go/internal/model"
 )
 
@@ -60,17 +61,26 @@ func (s *Service) CreateComment(ctx context.Context, authorID, postID, parentID 
 		}
 	}
 
+	// Decide on the original text, then mask: checking the already-masked copy
+	// would hide the very words the dictionary needs to see.
 	decision, err := s.moderate(ctx, authorID, "comment", content)
 	if err != nil {
 		return nil, err
 	}
+	content = s.MaskText(ctx, content)
 	status := model.CommentApproved
 	if decision.Action == "block" {
 		return nil, Invalid("comment violates community rules")
 	}
-	if decision.Action == "review" {
-		status = model.CommentPending
-		if s.settingBool(ctx, "moderation.hold_review", false) {
+	switch s.settingString(ctx, "moderation.comment_mode", "risk") {
+	case "all":
+		if middleware.RoleRank(s.userRole(ctx, authorID)) < 5 {
+			status = model.CommentPending
+		}
+	case "off":
+		// publish immediately; blocked words are still rejected above
+	default:
+		if decision.Action == "review" {
 			status = model.CommentPending
 		}
 	}

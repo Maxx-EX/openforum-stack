@@ -42,6 +42,9 @@ func (h *Handler) err(c *gin.Context, err error) {
 		httpx.Fail(c, httpx.CodeConflict, err.Error())
 	case errors.Is(err, service.ErrNotConfigured):
 		httpx.Fail(c, httpx.CodeNotConfigured, err.Error())
+	case errors.Is(err, service.ErrRateLimited):
+		c.Header("Retry-After", "600")
+		httpx.Fail(c, httpx.CodeRateLimited, "too many attempts, please slow down")
 	case errors.Is(err, service.ErrUpstream):
 		httpx.Fail(c, httpx.CodeUnavailable, "an upstream service is unavailable, try again later")
 	case errors.As(err, &v):

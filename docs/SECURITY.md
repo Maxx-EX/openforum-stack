@@ -66,6 +66,7 @@
 - `/auth/login`、`/auth/register`、`/auth/refresh` 走 `middleware.RateLimit`（Redis 可用时全局限流，否则单机令牌桶）。
 - 同一「账号 + IP」连续失败 **5** 次后，下一次登录必须携带 `captcha_ticket`（原创人机验证，见 `docs/VERIFICATION.md`），否则返回 `40003 captcha_required`。
 - 连续失败 **6** 次锁定 15 分钟（`login:fail:*` 计数）。
+- 同一 IP 每 10 分钟最多 **30** 次失败：超出直接返回 `42901` 并带 `Retry-After`，挡住「换用户名继续撞库」的走量攻击（`login:ip:*` 计数，被人机验证拦下的尝试同样计数）。
 - 错误信息统一 `invalid credentials`，不区分「用户不存在 / 密码错 / 被禁用」，避免账号枚举。
 - 双因子：TOTP，`OF_SECURITY_ADMIN_REQUIRE_2FA=true` 时管理员强制；会话设备列表与单设备登出；登录历史（`LoginAttempt` / `SecurityEvent`）。
 - 密码 Argon2id（`internal/auth`），哈希参数变更时自动重算；refresh token 轮换，检测旧 token 重放即吊销整条会话链。
@@ -200,7 +201,7 @@ WAF：本仓库不内置。生产建议前面挂 CDN/WAF，并把 `/api/v1/auth/
 # 1. 后端测试（含越权、上传、人机验证、密钥掩码回归）
 cd backend-go && go test ./...
 
-# 2. 端到端冒烟（20 项，含验证码头、认证目录与安全响应头）
+# 2. 端到端冒烟（含验证码头、认证目录与安全响应头）
 bash tests/smoke.sh http://localhost:18096
 
 # 3. 管理端实时基线（需要 admin token）
