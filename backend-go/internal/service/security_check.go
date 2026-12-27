@@ -54,6 +54,25 @@ func (s *Service) SecurityChecklist(ctx context.Context) map[string]interface{} 
 			"captcha.required=" + boolWord(captchaOn)},
 		Next: "可在反向代理层再加一层全局速率限制"})
 
+	mailOK := s.mailConfigured()
+	mailCheck := SecurityCheck{Key: "mail", Title: "事务邮件与邮箱授权码",
+		Status: "done",
+		Detail: "发信走独立 SMTP 配置：服务商预设、发信邮箱、授权码（不是登录密码）、加密方式与端口都可调；授权码在后台只回显掩码，保存时留空或回传掩码都不会覆盖已存值。",
+		Evidence: []string{"service/mail_settings.go：QQ/163/126/阿里企业邮/腾讯企业邮/Gmail/Outlook/自定义 SMTP 预设",
+			"mail.password 属于 SecretKey，读取时替换为掩码并标记 configured",
+			"保存后可立即发测试邮件，失败原因原样返回"},
+		Next: "在「站点设置 → 邮箱一键配置」选择服务商，填发信邮箱 + 授权码，勾选测试邮件并保存"}
+	if mailOK {
+		mailCheck.Status = "done"
+	} else {
+		mailCheck.Status = "todo"
+	}
+	if s.settingBool(ctx, "registration.email_code", false) && !mailOK {
+		mailCheck.Status = "partial"
+		mailCheck.Detail += " 当前已开启「注册必须邮箱验证码」，但邮件未配置，注册会被卡住。"
+	}
+	checks = append(checks, mailCheck)
+
 	checks = append(checks, SecurityCheck{Key: "upload", Title: "文件上传三重校验",
 		Status: "done",
 		Detail: "大小上限 → 前 512 字节魔数嗅探（声明类型必须与真实类型一致）→ 存储名与扩展名由嗅探结果生成；SVG/HTML/JS/PHP/ELF/PE 一律拒收，静态文件单独目录并带 nosniff。",

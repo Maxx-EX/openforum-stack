@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/openforum/openforum/backend-go/internal/model"
+	"github.com/openforum/openforum/backend-go/internal/moderation"
 )
 
 // ModerationAction is the outcome of an automated check.
@@ -172,7 +173,33 @@ func (s *Service) DeleteSensitiveWord(ctx context.Context, id uint64) error {
 }
 
 // moderationQueue lists content waiting for review.
-func (s *Service) ModerationQueue(ctx context.Context, page, size int) (map[string]interface{}, error) {
+// moderationPostRow / moderationCommentRow add the dictionary hits that made an
+// item pending. Admins can then filter the queue by the word that hit, instead
+// of opening every item to guess why it was held.
+type moderationPostRow struct {
+	model.Post
+	Hits []string `json:"hits"`
+}
+
+type moderationCommentRow struct {
+	model.Comment
+	Hits []string `json:"hits"`
+}
+
+func hitWords(hits []moderation.Hit) []string {
+	out := make([]string, 0, len(hits))
+	seen := map[string]bool{}
+	for _, h := range hits {
+		if h.Word == "" || seen[h.Word] {
+			continue
+		}
+		seen[h.Word] = true
+		out = append(out, h.Word)
+	}
+	return out
+}
+
+func (s *Service) ModerationQueue(ctx context.Context, page, size int, hit string) (map[string]interface{}, error) {
 	var posts []model.Post
 	var total int64
 	s.DB.WithContext(ctx).Model(&model.Post{}).Where("status = ?", model.PostPending).Count(&total)
@@ -183,8 +210,29 @@ func (s *Service) ModerationQueue(ctx context.Context, page, size int) (map[stri
 	var comments []model.Comment
 	var commentTotal int64
 	s.DB.WithContext(ctx).Model(&model.Comment{}).Where("status = ?", model.CommentPending).Count(&commentTotal)
-	s.DB.WithContext(ctx).Where("status = ?", model.CommentPending).
-		Order("id ASC").Scopes(paginate(page, size)).Find(&comments)
+	if err := s.DB.WithContext(ctx).Where("status = ?", model.CommentPending).
+		Order("id ASC").Scopes(paginate(page, size)).Find(&comments).Error; err != nil {
+		return nil, err
+	}
+
+	postRows := make([]moderationPostRow, 0, len(posts))
+	for _, p := range posts {
+		_, hits := s.ScanWords(ctx, p.Title+"\n"+p.Summary+"\n"+p.ContentText)
+		words := hitWords(hits)
+		if hit != "" && !containsFold(words, hit) && !containsTextFold(p.Title, hit) {
+			continue
+		}
+		postRows = append(postRows, moderationPostRow{Post: p, Hits: words})
+	}
+	commentRows := make([]moderationCommentRow, 0, len(comments))
+	for _, c := range comments {
+		_, hits := s.ScanWords(ctx, c.Content)
+		words := hitWords(hits)
+		if hit != "" && !containsFold(words, hit) && !containsTextFold(c.Content, hit) {
+			continue
+		}
+		commentRows = append(commentRows, moderationCommentRow{Comment: c, Hits: words})
+	}
 
 	var pendingCerts int64
 	s.DB.WithContext(ctx).Model(&model.CertificationRequest{}).
@@ -194,7 +242,7 @@ func (s *Service) ModerationQueue(ctx context.Context, page, size int) (map[stri
 	s.DB.WithContext(ctx).Model(&model.Report{}).Where("status = ?", model.ReportPending).Count(&openReports)
 
 	return map[string]interface{}{
-		"posts": posts, "comments": comments,
+		"posts": postRows, "comments": commentRows,
 		"counts": map[string]int64{
 			"posts": total, "comments": commentTotal,
 			"certifications": pendingCerts, "reports": openReports,
@@ -202,6 +250,21 @@ func (s *Service) ModerationQueue(ctx context.Context, page, size int) (map[stri
 		"page":       slicePage(page, size, total+commentTotal),
 		"dictionary": s.ModerationStats(ctx),
 	}, nil
+}
+
+func containsFold(hay []string, needle string) bool {
+	needle = strings.ToLower(strings.TrimSpace(needle))
+	for _, h := range hay {
+		if strings.Contains(strings.ToLower(h), needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsTextFold(text, needle string) bool {
+	needle = strings.ToLower(strings.TrimSpace(needle))
+	return needle != "" && strings.Contains(strings.ToLower(text), needle)
 }
 
 // ReviewContent approves or rejects pending content.

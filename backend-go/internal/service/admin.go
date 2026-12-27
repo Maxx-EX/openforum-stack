@@ -346,6 +346,13 @@ func (s *Service) SetSettingOpts(ctx context.Context, actorID uint64, key, value
 	if !validSettingValue(value) {
 		return Invalid("invalid setting value: control characters or oversized input")
 	}
+	// Email codes are only meaningful when mail can actually deliver. Allowing
+	// the switch on a site without an authorisation code silently locks every
+	// new member out, so production refuses it with an actionable message.
+	if key == "registration.email_code" && strings.EqualFold(strings.TrimSpace(value), "true") &&
+		!s.mailConfigured() && !s.Cfg.IsDev() {
+		return Invalid("请先在「站点设置 → 邮箱一键配置」填写发信邮箱与授权码并发送测试，再开启注册邮箱验证码")
+	}
 	secret := IsSecretKey(key)
 	if secret && (value == SecretMask || strings.TrimSpace(value) == "") && !clear {
 		// The console showed a mask (or an empty box): keep what is stored.

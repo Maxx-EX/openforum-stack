@@ -307,6 +307,36 @@ export const contentApi = {
   suggest: (q: string) => api.get<string[]>('/search/suggest', { q }),
 }
 
+export interface OAuthProviderView {
+  key: string
+  label: string
+  auth_url: string
+  token_url: string
+  user_info_url: string
+  scopes: string
+  note: string
+  console_hint: string
+  supports_pkce: boolean
+  enabled: boolean
+  client_id: string
+  configured: boolean
+  client_secret: string
+  callback_url: string
+  redirect_url: string
+}
+
+export interface OAuthAdminConfig {
+  enabled: boolean
+  callback_url: string
+  providers: OAuthProviderView[]
+}
+
+export const oauthApi = {
+  providers: () => api.get<Array<{ name: string; url: string }>>('/oauth/providers'),
+  admin: () => api.get<OAuthAdminConfig>('/admin/oauth'),
+  configure: (payload: Record<string, unknown>) => api.post<OAuthAdminConfig>('/admin/oauth/configure', payload),
+}
+
 export interface TagPreference {
   tag: string
   following: boolean

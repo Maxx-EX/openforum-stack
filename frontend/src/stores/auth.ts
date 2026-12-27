@@ -46,8 +46,22 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /** OAuth callback lands as /#access_token=…&refresh_token=…; consume it once. */
+  function consumeOAuthFragment() {
+    const hash = window.location.hash
+    if (!hash.includes('access_token=')) return
+    const params = new URLSearchParams(hash.slice(1))
+    const access = params.get('access_token')
+    const refresh = params.get('refresh_token')
+    if (access) {
+      tokenStore.set(access, refresh || '')
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
+  }
+
   async function bootstrap() {
     if (ready.value) return
+    consumeOAuthFragment()
     if (!tokenStore.access()) {
       ready.value = true
       return

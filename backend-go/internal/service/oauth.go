@@ -28,10 +28,11 @@ type OAuthProviderInfo struct {
 // OAuthProviders lists providers that are configured and enabled.
 func (s *Service) OAuthProviders(ctx context.Context) []OAuthProviderInfo {
 	out := []OAuthProviderInfo{}
-	if !s.Cfg.ModuleEnabled("oauth") || !s.Cfg.OAuth.Enabled {
+	cfg := s.oauthConfig()
+	if !s.Cfg.ModuleEnabled("oauth") || !cfg.Enabled {
 		return out
 	}
-	for name, p := range s.Cfg.OAuth.Providers {
+	for name, p := range cfg.Providers {
 		if p.Enabled && p.ClientID != "" {
 			out = append(out, OAuthProviderInfo{Name: name,
 				URL: fmt.Sprintf("/api/v1/oauth/%s/start", name)})
@@ -42,7 +43,7 @@ func (s *Service) OAuthProviders(ctx context.Context) []OAuthProviderInfo {
 
 // StartOAuth creates the state/PKCE pair and returns the provider redirect URL.
 func (s *Service) StartOAuth(ctx context.Context, provider, redirectTo string) (string, error) {
-	p, ok := s.Cfg.OAuth.Providers[provider]
+	p, ok := s.oauthProvider(provider)
 	if !ok || !p.Enabled || p.ClientID == "" {
 		return "", fmt.Errorf("%w: provider %s is not configured", ErrNotConfigured, provider)
 	}
@@ -79,8 +80,9 @@ func (s *Service) StartOAuth(ctx context.Context, provider, redirectTo string) (
 }
 
 func (s *Service) oauthCallback(provider string) string {
-	base := strings.TrimRight(s.Cfg.OAuth.CallbackURL, "/")
-	p := s.Cfg.OAuth.Providers[provider]
+	cfg := s.oauthConfig()
+	base := strings.TrimRight(cfg.CallbackURL, "/")
+	p := cfg.Providers[provider]
 	if p.RedirectURL != "" {
 		return p.RedirectURL
 	}
@@ -97,7 +99,7 @@ type OAuthResult struct {
 // CompleteOAuth exchanges the code and logs the user in, creating an account
 // when the provider identity is new.
 func (s *Service) CompleteOAuth(ctx context.Context, provider, code, state, ip, ua string) (*OAuthResult, error) {
-	p, ok := s.Cfg.OAuth.Providers[provider]
+	p, ok := s.oauthProvider(provider)
 	if !ok || !p.Enabled {
 		return nil, fmt.Errorf("%w: provider is not configured", ErrNotConfigured)
 	}
@@ -307,7 +309,7 @@ func (s *Service) createOAuthUser(ctx context.Context, provider string, info *oa
 
 // BindOAuth attaches a provider identity to the signed-in account.
 func (s *Service) BindOAuth(ctx context.Context, userID uint64, provider, code, state string) error {
-	p, ok := s.Cfg.OAuth.Providers[provider]
+	p, ok := s.oauthProvider(provider)
 	if !ok || !p.Enabled {
 		return fmt.Errorf("%w: provider is not configured", ErrNotConfigured)
 	}

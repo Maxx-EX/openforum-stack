@@ -100,6 +100,7 @@ func run() error {
 
 	// An administrator's saved mail configuration wins over env defaults.
 	svc.LoadMailSettings(context.Background())
+	svc.LoadOAuthSettings(context.Background())
 
 	loader := middleware.NewLoader(st.DB, st.Cache, jwtSvc)
 	hub := ws.New(svc, loader, st.Cache, cfg.Security.AllowedOrigins)

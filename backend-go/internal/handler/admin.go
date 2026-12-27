@@ -3,6 +3,7 @@ package handler
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -110,6 +111,25 @@ func (h *Handler) AdminSettings(c *gin.Context) {
 	httpx.OK(c, rows)
 }
 
+// AdminOAuth handles GET /admin/oauth.
+func (h *Handler) AdminOAuth(c *gin.Context) {
+	httpx.OK(c, h.Svc.OAuthAdminConfig(c.Request.Context()))
+}
+
+// AdminOAuthConfigure handles POST /admin/oauth/configure.
+func (h *Handler) AdminOAuthConfigure(c *gin.Context) {
+	var in service.OAuthConfigInput
+	if !h.bind(c, &in) {
+		return
+	}
+	cfg, err := h.Svc.ConfigureOAuth(c.Request.Context(), me(c).UserID, in)
+	if err != nil {
+		h.err(c, err)
+		return
+	}
+	httpx.OK(c, cfg)
+}
+
 // AdminSecurityChecklist handles GET /admin/security/checklist.
 func (h *Handler) AdminSecurityChecklist(c *gin.Context) {
 	httpx.OK(c, h.Svc.SecurityChecklist(c.Request.Context()))
@@ -180,7 +200,7 @@ func (h *Handler) AdminVerifyAudit(c *gin.Context) {
 // ModerationQueue handles GET /admin/moderation.
 func (h *Handler) ModerationQueue(c *gin.Context) {
 	page, size := paging(c)
-	q, err := h.Svc.ModerationQueue(c.Request.Context(), page, size)
+	q, err := h.Svc.ModerationQueue(c.Request.Context(), page, size, strings.TrimSpace(c.Query("hit")))
 	if err != nil {
 		h.err(c, err)
 		return

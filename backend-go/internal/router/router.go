@@ -265,6 +265,8 @@ func New(o Options) *gin.Engine {
 		mod.GET("/security/checklist", can("admin.settings"), h.AdminSecurityChecklist)
 		mod.GET("/mail/presets", can("admin.settings"), h.MailPresets)
 		mod.POST("/mail/configure", can("admin.settings"), h.MailConfigure)
+		mod.GET("/oauth", can("admin.settings"), h.AdminOAuth)
+		mod.POST("/oauth/configure", can("admin.settings"), h.AdminOAuthConfigure)
 		mod.PUT("/settings", can("admin.settings"), h.AdminSetSetting)
 		mod.GET("/plugins", can("admin.plugins"), h.AdminPlugins)
 		mod.POST("/plugins/install", can("admin.plugins"), h.InstallPlugin)

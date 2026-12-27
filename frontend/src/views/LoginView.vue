@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage, ApiError } from '@/api/http'
 import { useUiStore } from '@/stores/ui'
 import CaptchaField from '@/components/CaptchaField.vue'
+import { oauthApi } from '@/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -18,6 +19,24 @@ const needTotp = ref(false)
 const needCaptcha = ref(false)
 const captchaTicket = ref('')
 const error = ref('')
+const oauth = ref<Array<{ name: string; url: string }>>([])
+const oauthLabels: Record<string, string> = {
+  github: 'GitHub',
+  google: 'Google',
+  gitee: 'Gitee',
+  qq: 'QQ',
+  wechat: '微信',
+  custom: '自定义账号',
+}
+onMounted(async () => {
+  try {
+    oauth.value = await oauthApi.providers()
+  } catch {
+    oauth.value = []
+  }
+  const err = route.query.oauth_error
+  if (err) error.value = err === 'access_denied' ? '你取消了授权' : '第三方登录失败，请重试或用账号密码登录'
+})
 
 async function submit() {
   error.value = ''
@@ -92,6 +111,21 @@ function onCaptchaSolved(ticket: string) {
           </button>
         </form>
 
+        <div v-if="oauth.length" class="oauth">
+          <div class="oauth__sep"><span>或使用第三方账号</span></div>
+          <div class="oauth__list">
+            <a
+              v-for="p in oauth"
+              :key="p.name"
+              :href="`${p.url}?redirect=${encodeURIComponent((route.query.next as string) || '/')}`"
+              class="btn oauth__btn"
+            >
+              {{ oauthLabels[p.name] || p.name }}
+            </a>
+          </div>
+          <p class="faint oauth__hint">授权成功后自动登录；首次使用会创建一个本站账号。</p>
+        </div>
+
         <p class="muted auth__alt">
           还没有账号？<router-link to="/register" class="link">立即注册</router-link>
         </p>
@@ -101,6 +135,13 @@ function onCaptchaSolved(ticket: string) {
 </template>
 
 <style scoped>
+.oauth { margin-top: 18px; }
+.oauth__sep { display: flex; align-items: center; gap: 10px; color: var(--text-faint); font-size: 12px; margin-bottom: 12px; }
+.oauth__sep::before, .oauth__sep::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.oauth__list { display: flex; flex-wrap: wrap; gap: 8px; }
+.oauth__btn { flex: 1; min-width: 120px; justify-content: center; }
+.oauth__hint { font-size: 11.5px; margin: 10px 0 0; }
+
 .auth { min-height: 100vh; display: grid; grid-template-columns: 1.05fr 1fr; }
 .auth__art {
   display: flex; flex-direction: column; justify-content: space-between; padding: 32px;

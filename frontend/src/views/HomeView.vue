@@ -4,7 +4,7 @@ import PostCard from '@/components/PostCard.vue'
 import SkeletonList from '@/components/SkeletonList.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
-import { contentApi, userApi, systemApi, type Category, type Post, type PublicUser } from '@/api'
+import { contentApi, userApi, systemApi, tagApi, type Category, type Post, type PublicUser } from '@/api'
 import { errorMessage } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
@@ -21,6 +21,7 @@ const loadingMore = ref(false)
 const page = ref(1)
 const hasMore = ref(false)
 const tags = ref<Array<{ id: number; name: string; post_count: number }>>([])
+const followedTags = ref<Array<{ tag: string; following: boolean; muted: boolean }>>([])
 const people = ref<PublicUser[]>([])
 const siteName = ref('OpenForum')
 const siteTagline = ref('开放、自托管的社区平台')
@@ -73,6 +74,7 @@ onMounted(async () => {
   Promise.allSettled([
     contentApi.categories().then((r) => (categories.value = r)),
     contentApi.trendingTags().then((r) => (tags.value = r)).catch(() => undefined),
+    auth.isAuthed ? tagApi.preferences().then((r) => (followedTags.value = r.filter((x) => x.following))).catch(() => undefined) : Promise.resolve(),
     userApi.suggested().then((r) => (people.value = r)).catch(() => undefined),
     systemApi.settings().then((s) => {
       siteName.value = s['site.name'] || siteName.value
@@ -150,6 +152,15 @@ onMounted(async () => {
             </router-link>
           </div>
           <p v-else class="faint" style="font-size: 13px; margin: 0">暂无标签</p>
+        </section>
+
+        <section v-if="followedTags.length" class="card card--pad">
+          <h3>我关注的标签</h3>
+          <div class="tags">
+            <router-link v-for="t in followedTags.slice(0, 12)" :key="t.tag" :to="`/tag/${encodeURIComponent(t.tag)}`" class="tag">
+              <span># {{ t.tag }}</span>
+            </router-link>
+          </div>
         </section>
 
         <section v-if="people.length" class="card card--pad">

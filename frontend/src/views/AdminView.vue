@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { api, errorMessage } from '@/api/http'
+import { oauthApi, type OAuthAdminConfig } from '@/api'
 import { formatDate } from '@/utils/time'
 import { useUiStore } from '@/stores/ui'
 import { useAuthStore } from '@/stores/auth'
@@ -38,6 +39,86 @@ const security = ref<{ checks: Array<{ key: string; title: string; status: strin
 
 async function loadSecurity() {
   security.value = await api.get('/admin/security/checklist')
+}
+
+const oauthCfg = ref<OAuthAdminConfig | null>(null)
+const oauthBusy = ref('')
+const oauthDraft = ref<Record<string, { client_id: string; client_secret: string; redirect_url: string; auth_url: string; token_url: string; user_info_url: string; scopes: string }>>({})
+
+function seedOAuth(cfg: OAuthAdminConfig) {
+  const draft: typeof oauthDraft.value = {}
+  for (const p of cfg.providers) {
+    draft[p.key] = {
+      client_id: p.client_id,
+      client_secret: '',
+      redirect_url: p.redirect_url,
+      auth_url: p.auth_url,
+      token_url: p.token_url,
+      user_info_url: p.user_info_url,
+      scopes: p.scopes,
+    }
+  }
+  oauthDraft.value = draft
+}
+
+async function loadOAuth() {
+  oauthCfg.value = await oauthApi.admin()
+  seedOAuth(oauthCfg.value)
+}
+
+async function toggleOAuthGlobal() {
+  if (!oauthCfg.value) return
+  oauthBusy.value = 'global'
+  try {
+    oauthCfg.value = await oauthApi.configure({ enabled: !oauthCfg.value.enabled })
+    seedOAuth(oauthCfg.value)
+    ui.toast(oauthCfg.value.enabled ? '已开启第三方登录' : '已关闭第三方登录', 'success')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    oauthBusy.value = ''
+  }
+}
+
+async function saveOAuth(key: string, enable: boolean) {
+  const d = oauthDraft.value[key]
+  if (!d) return
+  oauthBusy.value = key
+  try {
+    const cfg = await oauthApi.configure({
+      provider: key,
+      provider_enabled: enable,
+      client_id: d.client_id,
+      client_secret: d.client_secret,
+      redirect_url: d.redirect_url,
+      auth_url: d.auth_url,
+      token_url: d.token_url,
+      user_info_url: d.user_info_url,
+      scopes: d.scopes,
+    })
+    oauthCfg.value = cfg
+    seedOAuth(cfg)
+    ui.toast(enable ? '已启用该登录方式' : '已停用', 'success')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    oauthBusy.value = ''
+  }
+}
+
+async function copyText(text: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    ui.toast(`已复制${label}`, 'success')
+  } catch {
+    ui.toast('复制失败，请手动选中复制', 'error')
+  }
+}
+
+const mailCheck = computed(() => security.value.checks.find((c) => c.key === 'mail'))
+const mailReady = computed(() => mailCheck.value?.status === 'done')
+function focusMail() {
+  document.getElementById('mail-config')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 const mailPresets = ref<MailPreset[]>([])
@@ -174,6 +255,7 @@ async function loadTab() {
     } else if (tab.value === 'settings') {
       if (!mailPresets.value.length) await loadMailPresets()
       if (!security.value.checks.length) await loadSecurity()
+      await loadOAuth()
       settings.value = await api.get('/admin/settings')
       settingDraft.value = Object.fromEntries(settings.value.map((s) => [s.key, s.value]))
     } else if (tab.value === 'audit') {
@@ -536,7 +618,23 @@ onMounted(loadTab)
             </div>
           </section>
 
-          <section class="card card--pad" style="margin-bottom: 14px">
+          <section class="card card--pad mail-banner" :class="{ bad: !mailReady }" style="margin-bottom: 14px">
+            <div class="row row--between" style="gap: 10px; flex-wrap: wrap">
+              <div>
+                <strong style="font-size: 13.5px">{{ mailReady ? '邮件服务已就绪' : '先配置邮箱授权码' }}</strong>
+                <p class="faint" style="margin: 3px 0 0; font-size: 12.5px">
+                  {{ mailReady
+                    ? '注册验证码、找回密码、审核与认证通知都已可正常发信。'
+                    : '注册邮箱验证码、找回密码、审核结果通知都依赖发信配置；没配好就打开「注册必须邮箱验证码」会把新用户挡在门外。' }}
+                </p>
+              </div>
+              <button class="btn btn--sm" :class="{ 'btn--primary': !mailReady }" @click="focusMail">
+                {{ mailReady ? '查看配置' : '去填授权码' }}
+              </button>
+            </div>
+          </section>
+
+          <section id="mail-config" class="card card--pad" style="margin-bottom: 14px">
             <h3 style="margin: 0 0 4px; font-size: 14px">邮箱一键配置</h3>
             <p class="faint" style="margin: 0 0 12px; font-size: 12px">
               选服务商、填邮箱和授权码即可完成发信配置，保存后立即生效，无需重启。
@@ -581,6 +679,64 @@ onMounted(loadTab)
               {{ mailResult.driver }} · {{ mailResult.host }}{{ mailResult.port ? ':' + mailResult.port : '' }} ·
               {{ mailResult.tested ? `测试邮件已发给 ${mailResult.test_to}` : mailResult.test_error ? `测试失败：${mailResult.test_error}` : '未测试' }}
             </p>
+          </section>
+
+          <section class="card card--pad" style="margin-bottom: 14px">
+            <div class="row row--between" style="gap: 10px; flex-wrap: wrap">
+              <div>
+                <h3 style="margin: 0 0 4px; font-size: 14px">第三方网页授权（OAuth）</h3>
+                <p class="faint" style="margin: 0; font-size: 12px">
+                  填 Client ID / Secret 并启用后，登录页会出现对应按钮；回调地址要原样填到服务商后台。
+                </p>
+              </div>
+              <button class="btn btn--sm" :class="{ 'btn--primary': oauthCfg?.enabled }" :disabled="oauthBusy === 'global'" @click="toggleOAuthGlobal">
+                {{ oauthCfg?.enabled ? '总开关：已开启' : '总开关：已关闭' }}
+              </button>
+            </div>
+            <p v-if="oauthCfg" class="faint" style="font-size: 12px; margin: 8px 0 0">
+              站点回调前缀：<code>{{ oauthCfg.callback_url }}</code>
+            </p>
+            <div v-if="oauthCfg" class="oauth-grid">
+              <article v-for="p in oauthCfg.providers" :key="p.key" class="oauth-card">
+                <div class="row row--between">
+                  <strong>{{ p.label }}</strong>
+                  <span class="pill" :class="{ 'pill--accent': p.enabled && p.configured }">
+                    {{ p.configured ? (p.enabled ? '已启用' : '已配置') : '未配置' }}
+                  </span>
+                </div>
+                <p class="faint" style="font-size: 11.5px; margin: 4px 0 8px">{{ p.note }}</p>
+                <div class="field">
+                  <label>Client ID</label>
+                  <input v-model="oauthDraft[p.key].client_id" class="input" :placeholder="p.key === 'custom' ? '客户端 ID' : '服务商控制台里的 Client ID'" />
+                </div>
+                <div class="field">
+                  <label>Client Secret</label>
+                  <input v-model="oauthDraft[p.key].client_secret" type="password" class="input" autocomplete="new-password" :placeholder="p.configured ? '已保存，留空则不修改' : 'Client Secret'" />
+                </div>
+                <div class="field">
+                  <label>回调地址（填到服务商后台）</label>
+                  <div class="row" style="gap: 6px">
+                    <input :value="p.redirect_url || p.callback_url" readonly class="input" />
+                    <button class="btn btn--sm" @click="copyText(p.redirect_url || p.callback_url, '回调地址')">复制</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label>自定义回调覆盖（可空）</label>
+                  <input v-model="oauthDraft[p.key].redirect_url" class="input" placeholder="留空使用上面的默认回调" />
+                </div>
+                <template v-if="p.key === 'custom'">
+                  <div class="field"><label>授权地址</label><input v-model="oauthDraft[p.key].auth_url" class="input" /></div>
+                  <div class="field"><label>Token 地址</label><input v-model="oauthDraft[p.key].token_url" class="input" /></div>
+                  <div class="field"><label>用户信息地址</label><input v-model="oauthDraft[p.key].user_info_url" class="input" /></div>
+                  <div class="field"><label>Scope</label><input v-model="oauthDraft[p.key].scopes" class="input" /></div>
+                </template>
+                <div class="row" style="gap: 8px; margin-top: 6px">
+                  <button class="btn btn--sm btn--primary" :disabled="oauthBusy === p.key" @click="saveOAuth(p.key, true)">保存并启用</button>
+                  <button class="btn btn--sm" :disabled="oauthBusy === p.key" @click="saveOAuth(p.key, false)">停用</button>
+                  <a v-if="p.console_hint" :href="p.console_hint" target="_blank" rel="noopener" class="faint" style="font-size: 11.5px; margin-left: auto">服务商后台</a>
+                </div>
+              </article>
+            </div>
           </section>
 
           <section class="card card--pad" style="margin-bottom: 14px">
@@ -637,6 +793,14 @@ onMounted(loadTab)
 </template>
 
 <style scoped>
+.mail-banner { border-left: 3px solid var(--accent); }
+.oauth-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
+.oauth-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--bg-soft); }
+.oauth-card .field { margin-bottom: 8px; }
+.oauth-card .field label { font-size: 11.5px; }
+.oauth-card .input { padding: 7px 9px; font-size: 12.5px; }
+.mail-banner.bad { border-left-color: #f0a020; background: color-mix(in srgb, #f0a020 7%, var(--bg-elev)); }
+
 .broadcast { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
 .broadcast textarea { resize: vertical; }
 

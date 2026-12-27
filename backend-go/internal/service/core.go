@@ -71,7 +71,8 @@ type Service struct {
 	Hub    Realtime
 	Pepper string // HMAC pepper for verification codes
 
-	mailMu sync.RWMutex // guards Mail, which admins can swap at runtime
+	mailMu  sync.RWMutex // guards Mail, which admins can swap at runtime
+	oauthMu sync.RWMutex // guards Cfg.OAuth, which admins can edit at runtime
 
 	filterMu      sync.RWMutex // guards the compiled word filter
 	filter        *moderation.Filter
@@ -215,9 +216,9 @@ func (s *Service) RequireCaptcha(ctx context.Context, ticket, ip string) error {
 
 func (s *Service) settingBool(ctx context.Context, key string, def bool) bool {
 	switch strings.ToLower(s.settingString(ctx, key, fmt.Sprint(def))) {
-	case "true", "1", "yes", "on":
+	case "true", "1", "yes", "on", "开":
 		return true
-	case "false", "0", "no", "off":
+	case "false", "0", "no", "off", "关":
 		return false
 	}
 	return def

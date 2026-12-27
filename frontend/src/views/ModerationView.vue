@@ -23,6 +23,7 @@ const pending = ref<Record<string, any>>({ posts: [], comments: [], counts: {} }
 const reports = ref<Array<Record<string, any>>>([])
 const certs = ref<Array<Record<string, any>>>([])
 const note = ref('')
+const hit = ref('')
 const busyId = ref('')
 const selected = ref<string[]>([])
 const cursor = ref(0)
@@ -104,7 +105,7 @@ async function load() {
   cursor.value = 0
   try {
     if (tab.value === 'queue') {
-      pending.value = await api.get('/admin/moderation', { page: 1, page_size: 30 })
+      pending.value = await api.get('/admin/moderation', { page: 1, page_size: 30, hit: hit.value.trim() || undefined })
     } else if (tab.value === 'reports') {
       const res: any = await api.get('/admin/reports', { status: 'pending', page: 1, page_size: 30 })
       reports.value = res.items
@@ -187,6 +188,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
       <button v-for="t in tabs" :key="t.key" :class="{ on: tab === t.key }" @click="tab = t.key as Tab; load()">{{ t.label }}</button>
     </div>
 
+    <div v-if="tab === 'queue'" class="filter">
+      <input v-model="hit" class="input" placeholder="按命中词筛选，例如：广告 / 引战 / 加微信" @keydown.enter="load" />
+      <button class="btn btn--sm" @click="load">筛选</button>
+      <button v-if="hit" class="btn btn--sm btn--ghost" @click="hit = ''; load()">清空</button>
+    </div>
+
     <label class="note">
       <span class="faint">审核备注（通过/驳回都会记进审计日志，可留空）</span>
       <input v-model="note" class="input" maxlength="120" placeholder="例如：引战，删除；或：材料齐全" />
@@ -220,6 +227,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             <span class="faint" style="font-size: 12px">#{{ p.id }} · 作者 {{ p.author_id }} · {{ formatDate(p.created_at) }}</span>
           </div>
           <p class="muted" style="font-size: 13.5px; margin: 8px 0">{{ p.summary || p.content_text || '（无正文）' }}</p>
+          <div v-if="p.hits?.length" class="hits">
+            <span v-for="w in p.hits" :key="w" class="hit">命中：{{ w }}</span>
+          </div>
           <div class="row">
             <button class="btn btn--sm btn--primary" :disabled="busyId === `post-${p.id}`" @click="review('post', p.id, true)">通过</button>
             <button class="btn btn--sm btn--danger" :disabled="busyId === `post-${p.id}`" @click="review('post', p.id, false)">驳回</button>
@@ -244,6 +254,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             <p class="faint" style="font-size: 12px; margin: 0">#{{ c.id }} · 帖子 {{ c.post_id }} · 作者 {{ c.author_id }}</p>
           </div>
           <p style="margin: 0 0 8px; font-size: 13.5px">{{ c.body || c.content }}</p>
+          <div v-if="c.hits?.length" class="hits">
+            <span v-for="w in c.hits" :key="w" class="hit">命中：{{ w }}</span>
+          </div>
           <div class="row">
             <button class="btn btn--sm btn--primary" :disabled="busyId === `comment-${c.id}`" @click="review('comment', c.id, true)">通过</button>
             <button class="btn btn--sm btn--danger" :disabled="busyId === `comment-${c.id}`" @click="review('comment', c.id, false)">驳回</button>
@@ -262,6 +275,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           </div>
           <p class="muted" style="font-size: 13.5px; margin: 8px 0">{{ r.detail || '（举报人未填详情）' }}</p>
           <div class="row">
+            <router-link v-if="r.target_type === 'post'" :to="`/p/${r.target_id}`" target="_blank" class="btn btn--sm btn--ghost">查看原帖</router-link>
             <button class="btn btn--sm btn--danger" :disabled="busyId === `report-${r.id}`" @click="handleReport(r.id, true)">成立并隐藏内容</button>
             <button class="btn btn--sm" :disabled="busyId === `report-${r.id}`" @click="handleReport(r.id, false)">不成立</button>
           </div>
@@ -302,6 +316,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .bulk__all { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-soft); }
 .bulk__hint { font-size: 11.5px; margin-left: auto; }
 .card.on { outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+.filter { display: flex; gap: 8px; margin-bottom: 12px; }
+.filter .input { max-width: 320px; }
+.hits { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.hit { font-size: 11.5px; padding: 2px 7px; border-radius: 999px; color: #f0a020; border: 1px solid color-mix(in srgb, #f0a020 40%, transparent); }
 .note { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; font-size: 12.5px; }
 .sec { margin: 18px 0 10px; font-size: 14px; }
 </style>
