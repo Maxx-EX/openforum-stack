@@ -79,7 +79,7 @@ func (s *Service) NewChallenge(ctx context.Context, kind, ip string) (*Challenge
 		answer := randomWord(4)
 		state["answer_hash"] = auth.HashCode(answer, s.Pepper+"|captcha")
 		state["answer_hint"] = answer // used by the test harness, never serialised
-		ch.Image = svgDataURI(glyphGlassSVG(answer, seed))
+		ch.Image = svgDataURI(glyphGlassSVG(answer, seed, s.glyphStyle(ctx)))
 		ch.Width, ch.Height = 200, 68
 		ch.Prompt = "输入图中的字符"
 	case CaptchaKindOrbit:
@@ -193,10 +193,37 @@ func svgDataURI(svg string) string {
 	return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(svg))
 }
 
+// glyphStyle is the readability knob behind captcha.difficulty. Operators asked
+// for something a human clears in one look: medium keeps the glass look but
+// pulls rotation, skew and dust back so characters stay clearly legible.
+type glyphStyle struct {
+	rot, skew   int     // rotation jitter (deg) and horizontal skew
+	dust        int     // floating specks
+	sweep       float64 // specular band opacity
+	crack       float64 // crack line opacity
+	textSize    int
+	textOpacity float64
+}
+
+func styleFor(diff string) glyphStyle {
+	switch strings.ToLower(strings.TrimSpace(diff)) {
+	case "easy", "low", "1":
+		return glyphStyle{rot: 2, skew: 0, dust: 4, sweep: 0.12, crack: 0.10, textSize: 39, textOpacity: 1}
+	case "hard", "high", "3":
+		return glyphStyle{rot: 9, skew: 5, dust: 26, sweep: 0.8, crack: 0.5, textSize: 35, textOpacity: 0.95}
+	default: // medium — a human should clear this in one glance
+		return glyphStyle{rot: 4, skew: 1, dust: 8, sweep: 0.22, crack: 0.16, textSize: 38, textOpacity: 1}
+	}
+}
+
+func (s *Service) glyphStyle(ctx context.Context) glyphStyle {
+	return styleFor(s.settingString(ctx, "captcha.difficulty", "medium"))
+}
+
 // glyphGlassSVG draws the answer as four panes of tinted glass: each character
 // sits in its own slightly rotated shard, cracks run between shards and a
 // specular sweep crosses the tile.
-func glyphGlassSVG(code string, seed int64) string {
+func glyphGlassSVG(code string, seed int64, st glyphStyle) string {
 	r := rand.New(rand.NewSource(seed))
 	hue := 190 + r.Intn(80) // cyan → violet, matching the glass UI palette
 	var b strings.Builder
@@ -211,29 +238,37 @@ func glyphGlassSVG(code string, seed int64) string {
 	// Cracks between panes, seeded so every challenge is cut differently.
 	for i := 1; i < 4; i++ {
 		x := 46*i + r.Intn(9) - 4
-		fmt.Fprintf(&b, `<path d="M%d 4 L%d 22 L%d 40 L%d 64" stroke="hsl(%d,45%%,46%%)" stroke-opacity="0.5" stroke-width="0.9" fill="none"/>`,
-			x, x+r.Intn(6)-3, x+r.Intn(6)-3, x+r.Intn(6)-3, hue)
+		fmt.Fprintf(&b, `<path d="M%d 4 L%d 22 L%d 40 L%d 64" stroke="hsl(%d,45%%,46%%)" stroke-opacity="%.2f" stroke-width="0.9" fill="none"/>`,
+			x, x+r.Intn(6)-3, x+r.Intn(6)-3, x+r.Intn(6)-3, hue, st.crack)
 	}
 
 	for i, ch := range code {
 		x0 := i * 46
-		fmt.Fprintf(&b, `<clipPath id="p%d"><rect x="%d" y="2" width="46" height="64" rx="3"/></clipPath>`, i, x0)
-		rot := r.Intn(15) - 7
-		dx := r.Intn(5) - 2
-		dy := r.Intn(6) - 3
-		fmt.Fprintf(&b, `<g clip-path="url(#p%d)" transform="rotate(%d %d 34)">`, i, rot, x0+23)
-		fmt.Fprintf(&b, `<text x="%d" y="47" font-family="Georgia,'Times New Roman',serif" font-size="34" font-weight="700" fill="hsl(%d,72%%,86%%)" opacity="0.95" transform="translate(%d %d) skewX(%d)">%c</text>`,
-			x0+9, hue+10, dx, dy, r.Intn(9)-4, ch)
-		// An offset dark twin gives the glyph an etched, embedded depth.
-		fmt.Fprintf(&b, `<text x="%d" y="48" font-family="Georgia,'Times New Roman',serif" font-size="34" font-weight="700" fill="hsl(%d,60%%,40%%)" opacity="0.5" transform="translate(%d %d)">%c</text>`,
-			x0+10, hue, dx+1, dy+1, ch)
+		// The pane is only a frame: characters are centred inside it so the eye
+		// reads a word, not four separate puzzles.
+		fmt.Fprintf(&b, `<clipPath id="p%d"><rect x="%d" y="0" width="46" height="68" rx="4"/></clipPath>`, i, x0)
+		fmt.Fprintf(&b, `<g clip-path="url(#p%d)">`, i)
+		fmt.Fprintf(&b, `<rect x="%d" y="6" width="46" height="56" rx="5" fill="#ffffff" fill-opacity="0.05"/>`, x0)
+		rot := r.Intn(st.rot*2+1) - st.rot
+		dx := r.Intn(3) - 1
+		dy := r.Intn(3) - 1
+		skew := 0
+		if st.skew > 0 {
+			skew = r.Intn(st.skew*2+1) - st.skew
+		}
+		// A dark twin sits one pixel lower so the strokes keep their edge on
+		// light backgrounds, without the smear that hurt readability before.
+		fmt.Fprintf(&b, `<text x="%d" y="48" text-anchor="middle" font-family="Georgia,'Times New Roman',serif" font-size="%d" font-weight="700" fill="hsl(%d,55%%,18%%)" opacity="0.45" transform="translate(%d %d)">%c</text>`,
+			x0+23, st.textSize, hue, dx+1, dy+1, ch)
+		fmt.Fprintf(&b, `<text x="%d" y="47" text-anchor="middle" font-family="Georgia,'Times New Roman',serif" font-size="%d" font-weight="700" fill="hsl(%d,92%%,94%%)" opacity="%.2f" transform="rotate(%d %d 34) translate(%d %d) skewX(%d)">%c</text>`,
+			x0+23, st.textSize, hue+8, st.textOpacity, rot, x0+23, dx, dy, skew, ch)
 		b.WriteString(`</g>`)
 	}
 
 	// Specular sweep and dust sit on top of the glyphs.
-	fmt.Fprintf(&b, `<rect x="%d" y="-20" width="46" height="108" fill="url(#shine)" transform="rotate(18 100 34)" opacity="0.85"/>`, 18+r.Intn(90))
+	fmt.Fprintf(&b, `<rect x="%d" y="-20" width="46" height="108" fill="url(#shine)" transform="rotate(18 100 34)" opacity="%.2f"/>`, 18+r.Intn(90), st.sweep)
 	b.WriteString(`<g filter="url(#soft)">`)
-	for i := 0; i < 26; i++ {
+	for i := 0; i < st.dust; i++ {
 		fmt.Fprintf(&b, `<circle cx="%d" cy="%d" r="%.1f" fill="hsl(%d,60%%,80%%)" opacity="%.2f"/>`,
 			r.Intn(200), r.Intn(68), 0.6+r.Float64()*1.1, hue, 0.1+r.Float64()*0.3)
 	}

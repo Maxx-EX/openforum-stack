@@ -226,6 +226,7 @@ function friendlyError(e: unknown): string {
       <div class="auth__pitch">
         <h1>加入一场慢一点的讨论。</h1>
         <p class="muted">没有算法投喂，没有原生产品绑架。发帖、回复、订阅你关心的频道。</p>
+        <p class="register-slogan">开放 · 协作 · 共享</p>
       </div>
       <p class="faint" style="font-size: 12px">© OpenForum</p>
     </section>
@@ -327,6 +328,7 @@ function friendlyError(e: unknown): string {
 .auth__alt { text-align: center; margin-top: 18px; font-size: 13.5px; }
 .link { color: var(--accent); font-weight: 600; }
 .err { color: var(--danger); font-size: 13px; margin: 0 0 10px; }
+.register-slogan { margin: 14px 0 0; font-size: 13px; letter-spacing: 0.12em; color: var(--accent); }
 .hint { font-size: 12px; margin: 5px 0 0; }
 .hint--ok { color: var(--accent-2, #22c55e); }
 .hint--bad { color: var(--danger); }

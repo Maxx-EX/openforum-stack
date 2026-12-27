@@ -107,6 +107,7 @@ async function saveMail() {
 const audit = ref<Array<Record<string, any>>>([])
 const official = ref<{ items: Array<Record<string, any>>; auto_follow: boolean }>({ items: [], auto_follow: true })
 const modDraft = ref<Record<string, string>>({ post: 'risk', comment: 'risk' })
+const captchaDiff = ref<'easy' | 'medium' | 'hard'>('medium')
 const loading = ref(false)
 const settingDraft = ref<Record<string, string>>({})
 
@@ -190,12 +191,14 @@ async function loadModPolicy() {
   const rows: any = await api.get('/admin/settings')
   const pick = (k: string, def: string) => rows.find((r: any) => r.key === k)?.value ?? def
   modDraft.value = { post: pick('moderation.post_mode', 'risk'), comment: pick('moderation.comment_mode', 'risk') }
+  captchaDiff.value = pick('captcha.difficulty', 'medium')
 }
 
 async function saveModPolicy() {
   await guard(async () => {
     await api.put('/admin/settings', { key: 'moderation.post_mode', value: modDraft.value.post })
     await api.put('/admin/settings', { key: 'moderation.comment_mode', value: modDraft.value.comment })
+    await api.put('/admin/settings', { key: 'captcha.difficulty', value: captchaDiff.value })
     ui.toast('审核策略已保存', 'success')
   })
 }
@@ -376,6 +379,14 @@ onMounted(loadTab)
                   <option value="off">直接显示</option>
                 </select>
               </div>
+            </div>
+            <div class="field" style="margin-top: 12px; max-width: 320px">
+              <label>图形验证码辨识度</label>
+              <select v-model="captchaDiff" class="input">
+                <option value="easy">清晰：几乎无干扰，适合老人与低端机</option>
+                <option value="medium">中等：一眼能认，机器难过（默认）</option>
+                <option value="hard">困难：强干扰，安全优先</option>
+              </select>
             </div>
             <button class="btn btn--primary btn--sm" style="margin-top: 8px" @click="saveModPolicy">保存策略</button>
           </section>

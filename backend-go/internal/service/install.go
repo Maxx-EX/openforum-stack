@@ -197,6 +197,8 @@ func (s *Service) RunInstall(ctx context.Context, in InstallInput) (map[string]i
 		"registration.enabled": "true",
 		// Human verification is on by default for anonymous registrations.
 		"captcha.required": "true",
+		// Medium: readable at a glance, still useless to a naive bot.
+		"captcha.difficulty": "medium",
 		// Demand an email code only when mail actually works.
 		"registration.email_code": boolSetting(in.MailHost != "" || in.MailFrom != ""),
 		"site.installed_at":       Now().Format(time.RFC3339),
@@ -347,7 +349,8 @@ func boolSetting(v bool) string {
 func (s *Service) SeedBaseline(ctx context.Context) {
 	defaults := map[string]string{
 		"site.name": "OpenForum", "site.description": "An open community for builders",
-		"site.locale": "zh-CN", "site.theme": "system",
+		"site.tagline": "开放 · 协作 · 共享",
+		"site.locale":  "zh-CN", "site.theme": "system",
 		"registration.enabled": "true", "registration.require_email": "true",
 		"registration.email_code": "false", "captcha.required": "true",
 		"post.max_length": "50000", "comment.max_length": "5000",

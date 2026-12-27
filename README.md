@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Maxx-EX/openforum-stack/actions/workflows/ci.yml/badge.svg)](https://github.com/Maxx-EX/openforum-stack/actions/workflows/ci.yml)
 
-开源自建社区平台：论坛、频道、视频、私信、会员与运营后台，一个二进制 + 一个浏览器前端。
+**开放 · 协作 · 共享**。开源自建社区平台：论坛、频道、视频、私信、会员与运营后台，一个二进制 + 一个浏览器前端。
 **没有原生 App**——手机、平板、桌面统一通过响应式 Web / PWA 访问。
 
 ```
