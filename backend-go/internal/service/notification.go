@@ -68,7 +68,7 @@ func (s *Service) Notify(ctx context.Context, in NotifyInput) {
 			"actor_id": n.ActorID,
 		})
 	}
-	if s.notifyEnabled(ctx, in.UserID, "email") && s.Mail != nil && s.Mail.Configured() {
+	if mailer := s.currentMail(); s.notifyEnabled(ctx, in.UserID, "email") && mailer != nil && mailer.Configured() {
 		go s.sendNotificationEmail(in)
 	}
 	// Browser Web Push — the only real-time channel when no tab is open.
@@ -98,7 +98,9 @@ func (s *Service) sendNotificationEmail(in NotifyInput) {
 <h3 style="margin:0 0 8px">%s</h3><p style="color:#444">%s</p>
 <p style="margin-top:20px"><a href="%s" style="background:#2563eb;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Open %s</a></p>
 </div>`, in.Title, in.Body, s.Cfg.App.BaseURL, s.Cfg.App.Name)
-	_ = s.Mail.Send(ctx, *u.Email, in.Title+" - "+s.Cfg.App.Name, html, in.Title+"\n"+in.Body)
+	if mailer := s.currentMail(); mailer != nil {
+		_ = mailer.Send(ctx, *u.Email, in.Title+" - "+s.Cfg.App.Name, html, in.Title+"\n"+in.Body)
+	}
 }
 
 func (s *Service) notifyEnabled(ctx context.Context, userID uint64, kind string) bool {

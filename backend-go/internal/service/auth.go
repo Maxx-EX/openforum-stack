@@ -119,7 +119,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, ip, ua, device
 	// When the instance mandates email verification, the code is not optional.
 	// Mail must actually be configured, otherwise nobody could ever sign up.
 	if emailPtr != nil && in.Code == "" && s.settingBool(ctx, "registration.email_code", false) &&
-		s.Mail != nil && s.Mail.Configured() {
+		s.mailConfigured() {
 		return nil, Invalid("email verification code is required")
 	}
 	if err := s.RequireCaptcha(ctx, in.CaptchaTicket, ip); err != nil {

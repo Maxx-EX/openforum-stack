@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -69,7 +70,17 @@ type Service struct {
 	Hub    Realtime
 	Pepper string // HMAC pepper for verification codes
 
+	mailMu sync.RWMutex // guards Mail, which admins can swap at runtime
+
 	installMu chan struct{}
+}
+
+// currentMail returns the live mailer. Administrators can reconfigure it from
+// the panel, so every read goes through the lock.
+func (s *Service) currentMail() Mailer {
+	s.mailMu.RLock()
+	defer s.mailMu.RUnlock()
+	return s.Mail
 }
 
 // Options configures the container.

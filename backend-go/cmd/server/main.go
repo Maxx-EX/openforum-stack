@@ -98,6 +98,9 @@ func run() error {
 		Mail: messaging.NewMailer(cfg.Mail), SMS: messaging.NewSMS(cfg.SMS),
 	})
 
+	// An administrator's saved mail configuration wins over env defaults.
+	svc.LoadMailSettings(context.Background())
+
 	loader := middleware.NewLoader(st.DB, st.Cache, jwtSvc)
 	hub := ws.New(svc, loader, st.Cache, cfg.Security.AllowedOrigins)
 	svc.Hub = hub

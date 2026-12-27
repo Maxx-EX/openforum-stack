@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { api, errorMessage } from '@/api/http'
 import { formatDate } from '@/utils/time'
@@ -21,6 +21,83 @@ const reports = ref<Array<Record<string, any>>>([])
 const certs = ref<Array<Record<string, any>>>([])
 const plugins = ref<Array<Record<string, any>>>([])
 const settings = ref<Array<Record<string, any>>>([])
+
+interface MailPreset {
+  key: string
+  label: string
+  driver: string
+  host: string
+  port: number
+  encryption: string
+  username_hint: string
+  password_hint: string
+  note: string
+}
+
+const mailPresets = ref<MailPreset[]>([])
+const mailBusy = ref(false)
+const mailResult = ref<Record<string, any> | null>(null)
+const mailForm = reactive({
+  provider: 'qq',
+  driver: 'smtp',
+  host: '',
+  port: 0,
+  encryption: 'ssl',
+  username: '',
+  password: '',
+  from: '',
+  api_key: '',
+  require_code: true,
+  test: true,
+  test_to: '',
+})
+
+const activePreset = computed(() => mailPresets.value.find((p) => p.key === mailForm.provider))
+
+async function loadMailPresets() {
+  const res = await api.get<{ presets: MailPreset[] }>('/admin/mail/presets')
+  mailPresets.value = res.presets
+  applyPreset()
+}
+
+function applyPreset() {
+  const p = activePreset.value
+  if (!p) return
+  mailForm.driver = p.driver
+  mailForm.host = p.host
+  mailForm.port = p.port
+  mailForm.encryption = p.encryption
+  if (!mailForm.from && mailForm.username) mailForm.from = mailForm.username
+}
+
+async function saveMail() {
+  if (mailBusy.value) return
+  mailBusy.value = true
+  mailResult.value = null
+  try {
+    const payload: Record<string, any> = {
+      provider: mailForm.provider,
+      host: mailForm.host || undefined,
+      port: mailForm.port || undefined,
+      encryption: mailForm.encryption,
+      username: mailForm.username,
+      password: mailForm.password,
+      from: mailForm.from || mailForm.username,
+      api_key: mailForm.api_key || undefined,
+      require_code: mailForm.require_code,
+      test: mailForm.test,
+      test_to: mailForm.test_to || undefined,
+    }
+    mailResult.value = await api.post<Record<string, any>>('/admin/mail/configure', payload)
+    if (mailResult.value?.tested) ui.toast('已保存，测试邮件已发出', 'success')
+    else if (mailForm.test) ui.toast(`已保存，但测试失败：${mailResult.value?.test_error || '未知原因'}`, 'error')
+    else ui.toast('邮件配置已保存', 'success')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    mailBusy.value = false
+  }
+}
 const audit = ref<Array<Record<string, any>>>([])
 const loading = ref(false)
 const settingDraft = ref<Record<string, string>>({})
@@ -69,6 +146,7 @@ async function loadTab() {
     } else if (tab.value === 'plugins') {
       plugins.value = await api.get('/admin/plugins')
     } else if (tab.value === 'settings') {
+      if (!mailPresets.value.length) await loadMailPresets()
       settings.value = await api.get('/admin/settings')
       settingDraft.value = Object.fromEntries(settings.value.map((s) => [s.key, s.value]))
     } else if (tab.value === 'audit') {
@@ -301,6 +379,53 @@ onMounted(loadTab)
         </template>
 
         <template v-else-if="tab === 'settings'">
+          <section class="card card--pad" style="margin-bottom: 14px">
+            <h3 style="margin: 0 0 4px; font-size: 14px">邮箱一键配置</h3>
+            <p class="faint" style="margin: 0 0 12px; font-size: 12px">
+              选服务商、填邮箱和授权码即可完成发信配置，保存后立即生效，无需重启。
+            </p>
+            <div class="field">
+              <label>服务商</label>
+              <select v-model="mailForm.provider" class="input" @change="applyPreset">
+                <option v-for="p in mailPresets" :key="p.key" :value="p.key">{{ p.label }}</option>
+              </select>
+            </div>
+            <p v-if="activePreset" class="faint" style="font-size: 12px; margin: 4px 0 10px">
+              {{ activePreset.note || `${activePreset.host}:${activePreset.port}（${activePreset.encryption}）` }}
+            </p>
+            <div class="row" style="gap: 10px; flex-wrap: wrap">
+              <div class="field" style="flex: 1; min-width: 220px">
+                <label>发信邮箱</label>
+                <input v-model="mailForm.username" class="input" :placeholder="activePreset?.username_hint" />
+              </div>
+              <div class="field" style="flex: 1; min-width: 220px">
+                <label>授权码 / 密码</label>
+                <input v-model="mailForm.password" type="password" class="input" :placeholder="activePreset?.password_hint" autocomplete="new-password" />
+              </div>
+            </div>
+            <div class="row" style="gap: 10px; flex-wrap: wrap">
+              <div class="field" style="flex: 1; min-width: 220px">
+                <label>显示发件人（可选）</label>
+                <input v-model="mailForm.from" class="input" placeholder="OpenForum <no-reply@example.com>" />
+              </div>
+              <div class="field" style="flex: 1; min-width: 220px">
+                <label>测试收件地址（可选）</label>
+                <input v-model="mailForm.test_to" class="input" placeholder="留空则发给自己" />
+              </div>
+            </div>
+            <div class="row" style="gap: 16px; flex-wrap: wrap; margin: 6px 0 12px; font-size: 13px">
+              <label class="row" style="gap: 6px"><input v-model="mailForm.require_code" type="checkbox" />注册必须邮箱验证码</label>
+              <label class="row" style="gap: 6px"><input v-model="mailForm.test" type="checkbox" />保存后发一封测试邮件</label>
+            </div>
+            <button class="btn btn--primary" :disabled="mailBusy" @click="saveMail">
+              {{ mailBusy ? '保存并测试中…' : '保存并测试' }}
+            </button>
+            <p v-if="mailResult" class="faint" style="font-size: 12px; margin: 10px 0 0">
+              {{ mailResult.driver }} · {{ mailResult.host }}{{ mailResult.port ? ':' + mailResult.port : '' }} ·
+              {{ mailResult.tested ? `测试邮件已发给 ${mailResult.test_to}` : mailResult.test_error ? `测试失败：${mailResult.test_error}` : '未测试' }}
+            </p>
+          </section>
+
           <section class="card card--pad" style="margin-bottom: 14px">
             <h3 style="margin: 0 0 10px; font-size: 14px">安全与注册</h3>
             <div v-for="t in securityToggles" :key="t.key" class="setting-row" style="padding: 8px 0">

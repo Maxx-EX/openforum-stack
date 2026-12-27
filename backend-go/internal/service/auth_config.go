@@ -28,10 +28,11 @@ func (s *Service) AuthConfig(ctx context.Context) AuthConfigView {
 	} else {
 		kind = normalizeCaptchaKind(kind)
 	}
-	mailOK := s.Mail != nil && s.Mail.Configured()
+	mailer := s.currentMail()
+	mailOK := mailer != nil && mailer.Configured()
 	driver := ""
-	if s.Mail != nil {
-		driver = s.Mail.Driver()
+	if mailer != nil {
+		driver = mailer.Driver()
 	}
 	return AuthConfigView{
 		RegistrationEnabled: s.settingBool(ctx, "registration.enabled", true),

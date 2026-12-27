@@ -101,7 +101,9 @@ func (m *Mailer) sendSMTP(to, subject, html, text string) error {
 				return err
 			}
 		}
-		if err := c.Mail(m.cfg.From); err != nil {
+		// The SMTP envelope wants a bare address; the display name belongs only
+		// in the From header.
+		if err := c.Mail(extractEmail(m.cfg.From)); err != nil {
 			return err
 		}
 		if err := c.Rcpt(to); err != nil {
@@ -134,7 +136,7 @@ func (m *Mailer) sendSMTP(to, subject, html, text string) error {
 			return err
 		}
 	}
-	if err := c.Mail(m.cfg.From); err != nil {
+	if err := c.Mail(extractEmail(m.cfg.From)); err != nil {
 		return err
 	}
 	if err := c.Rcpt(to); err != nil {

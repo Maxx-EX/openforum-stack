@@ -96,7 +96,8 @@ func (s *Service) SendCode(ctx context.Context, channel, target, purpose, ip str
 
 	switch channel {
 	case "email":
-		if s.Mail == nil || !s.Mail.Configured() {
+		mailer := s.currentMail()
+		if mailer == nil || !mailer.Configured() {
 			// A dev instance without SMTP still needs to be testable. The code is
 			// logged and echoed to the caller instead of being mailed; production
 			// refuses so nobody can register against a broken mail setup.
@@ -108,12 +109,12 @@ func (s *Service) SendCode(ctx context.Context, channel, target, purpose, ip str
 			return "", fmt.Errorf("%w: email delivery is not configured on this instance", ErrNotConfigured)
 		}
 		subject, html, text := s.codeEmail(purpose, code)
-		if err := s.Mail.Send(ctx, target, subject, html, text); err != nil {
+		if err := mailer.Send(ctx, target, subject, html, text); err != nil {
 			return "", err
 		}
 		// The log driver is a development sink: nothing reaches an inbox, so the
 		// code is echoed back to keep local sign-up testable.
-		if s.Mail.Driver() == "log" && s.Cfg.App.Env != "production" && s.Cfg.App.Env != "prod" {
+		if mailer.Driver() == "log" && s.Cfg.App.Env != "production" && s.Cfg.App.Env != "prod" {
 			return code, nil
 		}
 	case "sms":
