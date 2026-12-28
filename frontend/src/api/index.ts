@@ -337,12 +337,33 @@ export interface MailTemplates {
   notify_subject: string
   notify_html: string
   vars: string[]
+  presets: Array<{
+    key: string
+    label: string
+    note: string
+    verify_subject: string
+    verify_html: string
+    notify_subject: string
+    notify_html: string
+  }>
   defaults: {
     verify_subject: string
     verify_html: string
     notify_subject: string
     notify_html: string
   }
+}
+
+export interface AdminKeyInfo {
+  configured: boolean
+  username: string
+  created_at: string
+}
+
+export const adminKeyApi = {
+  info: () => api.get<AdminKeyInfo>('/admin/admin-key'),
+  rotate: (username: string) => api.post<{ admin_key: string; username: string }>('/admin/admin-key', { username }),
+  clear: () => api.del<{ cleared: boolean }>('/admin/admin-key'),
 }
 
 export const mailTemplateApi = {

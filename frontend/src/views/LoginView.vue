@@ -128,6 +128,10 @@ function onCaptchaSolved(ticket: string) {
           <p class="faint oauth__hint">{{ t('auth.oauthHint') }}</p>
         </div>
 
+        <p class="faint" style="font-size: 11.5px; margin-top: 10px">
+          管理员忘记密码时，可在密码框填「服务器密钥」（用户名填管理员账号）。
+        </p>
+
         <p class="muted auth__alt">
           {{ t('auth.noAccount') }} <router-link to="/register" class="link">{{ t('nav.register') }}</router-link>
         </p>

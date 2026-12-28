@@ -9,6 +9,7 @@ const ui = useUiStore()
 const router = useRouter()
 
 const status = ref<Record<string, any>>({ installed: false, steps: [], checks: {} })
+const freshKey = ref('')
 const loading = ref(true)
 const submitting = ref(false)
 const step = ref(0)
@@ -69,10 +70,15 @@ async function submit() {
   submitting.value = true
   error.value = ''
   try {
-    await systemApi.install({ ...form })
-    ui.toast('安装完成，正在进入站点', 'success')
+    const res: any = await systemApi.install({ ...form })
+    freshKey.value = res?.admin_key || ''
     status.value.installed = true
-    window.setTimeout(() => router.replace('/login'), 800)
+    if (freshKey.value) {
+      ui.toast('安装完成，请先保存服务器密钥', 'success')
+    } else {
+      ui.toast('安装完成，正在进入站点', 'success')
+      window.setTimeout(() => router.replace('/login'), 800)
+    }
   } catch (e) {
     error.value = errorMessage(e)
   } finally {
@@ -105,6 +111,11 @@ onMounted(async () => {
         <div class="done__mark">✓</div>
         <h1>站点已经安装完成</h1>
         <p class="muted">安装锁文件已写入，向导已关闭。如需重装，请删除数据目录下的 <code>.installed</code>。</p>
+        <div v-if="freshKey" class="key-box">
+          <strong>服务器密钥（只显示这一次）</strong>
+          <p class="faint">忘了密码、邮件也发不出去时，用它当密码登录管理后台，用户名填你的管理员账号。也可以在后台「管理后台密钥」里重新生成。</p>
+          <code>{{ freshKey }}</code>
+        </div>
         <router-link to="/login" class="btn btn--primary">前往登录</router-link>
       </div>
 
@@ -226,4 +237,19 @@ onMounted(async () => {
 .done { text-align: center; padding: 28px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .done__mark { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; font-size: 24px; color: var(--accent-ink); background: var(--accent); }
 code { background: var(--bg-soft); padding: 1px 5px; border-radius: 5px; font-size: 12.5px; }
+
+.key-box {
+  margin: 14px 0 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-soft);
+  text-align: left;
+}
+.key-box code {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  letter-spacing: 0.5px;
+}
 </style>

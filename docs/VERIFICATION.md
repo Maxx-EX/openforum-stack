@@ -69,6 +69,13 @@ POST /api/v1/auth/register       {"username":"…","email":"…","password":"…
 - 连续错 5 次即作废，需重新获取。
 - `purpose`：`register`、`login`、`reset_password`、`bind_email`、`bind_phone`、`sensitive`。
 
+## 邮件格式与模板
+
+- 发信 MIME 走标准写法：base64 编码的正文（text/plain + text/html 双段）、`Message-ID`、非 ASCII 显示名按 RFC 2047 编码、ASCII 主题不强行编码，兼容 QQ/163/Gmail/Outlook 与企业邮。
+- 加密方式在后台显式选：`ssl`（465 隐式 TLS）、`starttls`（587，服务器必须支持 STARTTLS，否则直接报错而不是明文降级）、`none`（内网中继）。
+- 连接 12s、整会话 45s 超时；错误已汉化（535 认证失败、550 拒收、证书错误、域名解析失败、超时等）。
+- 模板可自选：后台「邮件模板」顶部有三套预设（标准双语 / 品牌卡片 / 纯文本），点「套用模板」填入编辑器后再保存即可。
+
 ## 自定义邮件内容
 
 后台 → 站点设置 → **邮件内容（可自定义）**，两套模板：

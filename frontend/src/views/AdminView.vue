@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { api, errorMessage } from '@/api/http'
-import { mailTemplateApi, oauthApi, type MailTemplates, type OAuthAdminConfig } from '@/api'
+import { adminKeyApi, mailTemplateApi, oauthApi, type AdminKeyInfo, type MailTemplates, type OAuthAdminConfig } from '@/api'
 import { formatDate } from '@/utils/time'
 import { useUiStore } from '@/stores/ui'
 import { useAuthStore } from '@/stores/auth'
@@ -41,12 +41,62 @@ async function loadSecurity() {
   security.value = await api.get('/admin/security/checklist')
 }
 
+const adminKey = ref<AdminKeyInfo | null>(null)
+const adminKeyFresh = ref('')
+const adminKeyBusy = ref(false)
+
+async function loadAdminKey() {
+  adminKey.value = await adminKeyApi.info()
+}
+
+async function rotateAdminKey() {
+  if (!confirm('生成新密钥会让旧密钥立刻失效，确定继续？')) return
+  adminKeyBusy.value = true
+  try {
+    const res = await adminKeyApi.rotate(auth.user?.username || 'admin')
+    adminKeyFresh.value = res.admin_key
+    await loadAdminKey()
+    ui.toast('新密钥已生成，只显示这一次', 'success')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    adminKeyBusy.value = false
+  }
+}
+
+async function clearAdminKey() {
+  if (!confirm('清除后只能用密码登录管理后台，确定？')) return
+  adminKeyBusy.value = true
+  try {
+    await adminKeyApi.clear()
+    adminKeyFresh.value = ''
+    await loadAdminKey()
+    ui.toast('已清除管理密钥', 'success')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    adminKeyBusy.value = false
+  }
+}
+
 const mailTpl = ref<MailTemplates | null>(null)
 const mailTplBusy = ref(false)
 const mailTplView = ref<'verify' | 'notify'>('verify')
 
 async function loadMailTemplates() {
   mailTpl.value = await mailTemplateApi.get()
+}
+
+function applyMailPreset(ps: { label: string; verify_subject: string; verify_html: string; notify_subject: string; notify_html: string }) {
+  if (!mailTpl.value) return
+  mailTpl.value = {
+    ...mailTpl.value,
+    verify_subject: ps.verify_subject,
+    verify_html: ps.verify_html,
+    notify_subject: ps.notify_subject,
+    notify_html: ps.notify_html,
+  }
+  ui.toast(`已套用「${ps.label}」，记得点保存模板`, 'success')
 }
 
 async function saveMailTemplates() {
@@ -315,6 +365,7 @@ async function loadTab() {
       if (!security.value.checks.length) await loadSecurity()
       await loadOAuth()
       await loadMailTemplates()
+      await loadAdminKey()
       settings.value = await api.get('/admin/settings')
       settingDraft.value = Object.fromEntries(settings.value.map((s) => [s.key, s.value]))
     } else if (tab.value === 'audit') {
@@ -396,6 +447,16 @@ async function togglePlugin(item: Record<string, any>, enable: boolean) {
     item.plugin.enabled = enable
     ui.toast(enable ? '已启用' : '已停用', 'success')
   })
+}
+
+async function saveSiteIdentity() {
+  try {
+    await api.put('/admin/settings', { key: 'site.name', value: settingDraft.value['site.name'] || '' })
+    await api.put('/admin/settings', { key: 'site.tagline', value: settingDraft.value['site.tagline'] || '' })
+    ui.toast('站点名称已更新', 'success')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  }
 }
 
 async function saveSetting(key: string) {
@@ -677,6 +738,29 @@ onMounted(loadTab)
             </div>
           </section>
 
+          <section v-if="adminKey" class="card card--pad" style="margin-bottom: 14px">
+            <div class="row row--between" style="gap: 10px; flex-wrap: wrap">
+              <div>
+                <strong style="font-size: 13.5px">管理后台密钥</strong>
+                <p class="faint" style="margin: 3px 0 0; font-size: 12.5px">
+                  忘密码、邮件发不出去时的备用入口：登录页用管理员用户名 + 这把密钥当密码。
+                  {{ adminKey.configured ? `当前绑定 ${adminKey.username}（${adminKey.created_at}）` : '当前未设置。' }}
+                </p>
+              </div>
+              <div class="row" style="gap: 8px">
+                <button class="btn btn--sm btn--primary" :disabled="adminKeyBusy" @click="rotateAdminKey">
+                  {{ adminKey.configured ? '重新生成' : '生成密钥' }}
+                </button>
+                <button v-if="adminKey.configured" class="btn btn--sm btn--danger" :disabled="adminKeyBusy" @click="clearAdminKey">清除</button>
+              </div>
+            </div>
+            <div v-if="adminKeyFresh" class="row" style="gap: 8px; margin-top: 10px; flex-wrap: wrap">
+              <code style="font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--bg-soft); border: 1px solid var(--line)">{{ adminKeyFresh }}</code>
+              <button class="btn btn--sm" @click="copyText(adminKeyFresh, '密钥')">复制</button>
+              <span class="faint" style="font-size: 12px; align-self: center">只显示这一次，关掉就看不到了</span>
+            </div>
+          </section>
+
           <section class="card card--pad mail-banner" :class="{ bad: !mailReady }" style="margin-bottom: 14px">
             <div class="row row--between" style="gap: 10px; flex-wrap: wrap">
               <div>
@@ -707,6 +791,24 @@ onMounted(loadTab)
             <p v-if="activePreset" class="faint" style="font-size: 12px; margin: 4px 0 10px">
               {{ activePreset.note || `${activePreset.host}:${activePreset.port}（${activePreset.encryption}）` }}
             </p>
+            <div v-if="mailForm.driver === 'smtp'" class="row" style="gap: 10px; flex-wrap: wrap">
+              <div class="field" style="flex: 2; min-width: 220px">
+                <label>SMTP 主机</label>
+                <input v-model="mailForm.host" class="input" placeholder="smtp.qq.com（不要带端口和协议）" />
+              </div>
+              <div class="field" style="flex: 1; min-width: 110px">
+                <label>端口</label>
+                <input v-model.number="mailForm.port" class="input" inputmode="numeric" placeholder="465" />
+              </div>
+              <div class="field" style="flex: 1; min-width: 150px">
+                <label>加密方式</label>
+                <select v-model="mailForm.encryption" class="input">
+                  <option value="ssl">SSL（465）</option>
+                  <option value="starttls">STARTTLS（587）</option>
+                  <option value="none">不加密（25，仅内网）</option>
+                </select>
+              </div>
+            </div>
             <div class="row" style="gap: 10px; flex-wrap: wrap">
               <div class="field" style="flex: 1; min-width: 220px">
                 <label>发信邮箱</label>
@@ -746,6 +848,19 @@ onMounted(loadTab)
               改完保存即生效，下一封邮件就用新模板。占位符：
               <code v-for="v in mailTpl.vars" :key="v" style="margin-right: 6px">{{ v }}</code>
             </p>
+            <div class="row" style="gap: 8px; margin: 12px 0 6px; flex-wrap: wrap; align-items: center">
+              <span class="faint" style="font-size: 12px">套用模板：</span>
+              <button
+                v-for="ps in mailTpl.presets"
+                :key="ps.key"
+                class="btn btn--sm"
+                :title="ps.note"
+                :disabled="mailTplBusy"
+                @click="applyMailPreset(ps)"
+              >
+                {{ ps.label }}
+              </button>
+            </div>
             <div class="row" style="gap: 8px; margin: 10px 0 12px">
               <button class="btn btn--sm" :class="{ 'btn--primary': mailTplView === 'verify' }" @click="mailTplView = 'verify'">验证码邮件</button>
               <button class="btn btn--sm" :class="{ 'btn--primary': mailTplView === 'notify' }" @click="mailTplView = 'notify'">通知邮件</button>
@@ -851,6 +966,27 @@ onMounted(loadTab)
                   <a v-if="p.console_hint" :href="p.console_hint" target="_blank" rel="noopener" class="faint" style="font-size: 11.5px; margin-left: auto">服务商后台</a>
                 </div>
               </article>
+            </div>
+          </section>
+
+          <section class="card card--pad" style="margin-bottom: 14px">
+            <h3 style="margin: 0 0 10px; font-size: 14px">站点身份</h3>
+            <p class="faint" style="margin: 0 0 10px; font-size: 12px">
+              这是开源项目，名字随你改：站点名会出现在首页、发信标题、页脚和 PWA 名称里。
+            </p>
+            <div class="row" style="gap: 10px; flex-wrap: wrap">
+              <div class="field" style="flex: 1; min-width: 220px">
+                <label>站点名称</label>
+                <input v-model="settingDraft['site.name']" class="input" placeholder="OpenForum" />
+              </div>
+              <div class="field" style="flex: 1; min-width: 220px">
+                <label>一句话标语</label>
+                <input v-model="settingDraft['site.tagline']" class="input" placeholder="开放 · 协作 · 共享" />
+              </div>
+            </div>
+            <div class="row" style="gap: 8px; margin-top: 8px">
+              <button class="btn btn--sm btn--primary" @click="saveSiteIdentity">保存站点名</button>
+              <span class="faint" style="font-size: 12px; align-self: center">发信里的 <code v-pre>{{site}}</code> 占位符会自动换成新名字</span>
             </div>
           </section>
 

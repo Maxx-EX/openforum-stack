@@ -36,6 +36,8 @@ func main() {
 		err = cmdMigrate()
 	case "check":
 		err = cmdCheck()
+	case "admin-key":
+		err = cmdAdminKey(args)
 	case "create-admin":
 		err = cmdCreateAdmin(args)
 	case "reset-password":
@@ -74,6 +76,7 @@ Usage:
   openforum reset-password --user U --password P
   openforum push-keys         generate the VAPID key pair for browser Web Push
   openforum editions [--dir D]  list and validate edition manifests
+  openforum admin-key [--rotate] [--user admin] [--clear]
   openforum version
 
 Configuration comes from flags, environment variables (OF_*) or config.yaml.
@@ -243,6 +246,45 @@ func cmdCreateAdmin(args []string) error {
 	}
 	st.DB.Create(&model.UserProfile{UserID: u.ID, Nickname: *user})
 	fmt.Println("administrator created:", *user)
+	return nil
+}
+
+// cmdAdminKey reports, rotates or clears the console key. The key itself is
+// only ever shown once, right when it is minted.
+func cmdAdminKey(args []string) error {
+	fs := flag.NewFlagSet("admin-key", flag.ExitOnError)
+	rotate := fs.Bool("rotate", false, "mint a new key and print it")
+	clear := fs.Bool("clear", false, "disarm the key")
+	user := fs.String("user", "admin", "administrator username the key belongs to")
+	_ = fs.Parse(args)
+	_, st, svc, err := bootstrap()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	ctx := context.Background()
+	if *clear {
+		if err := svc.ClearAdminKey(ctx, 0); err != nil {
+			return err
+		}
+		fmt.Println("console key cleared")
+		return nil
+	}
+	if *rotate {
+		key, err := svc.RotateAdminKey(ctx, 0, *user)
+		if err != nil {
+			return err
+		}
+		fmt.Println("new console key (shown once):", key)
+		fmt.Println("sign in with username", *user, "and this key in the password field")
+		return nil
+	}
+	info := svc.AdminKeyInfo(ctx)
+	if !info.Configured {
+		fmt.Println("no console key armed; run: openforum admin-key --rotate")
+		return nil
+	}
+	fmt.Printf("console key armed for %s since %s\n", info.Username, info.CreatedAt)
 	return nil
 }
 

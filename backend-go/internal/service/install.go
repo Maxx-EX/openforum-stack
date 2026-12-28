@@ -248,6 +248,15 @@ func (s *Service) RunInstall(ctx context.Context, in InstallInput) (map[string]i
 	}
 	s.SeedBaseline(ctx)
 
+	// Arm a console key so the operator can always get back in, even if the
+	// password is lost and mail is down. Plaintext is returned exactly once.
+	adminKey, keyCreated := s.EnsureAdminKey(ctx, admin.ID, admin.Username)
+	if keyCreated {
+		s.markStep(ctx, "admin_key", "done", "generated")
+	} else {
+		s.markStep(ctx, "admin_key", "done", "existing")
+	}
+
 	s.markStep(ctx, "finish", "running", "")
 	if err := os.MkdirAll(s.Cfg.App.DataDir, 0o755); err != nil {
 		return nil, err
@@ -259,8 +268,12 @@ func (s *Service) RunInstall(ctx context.Context, in InstallInput) (map[string]i
 	s.markStep(ctx, "finish", "done", "installed")
 	s.Audit(ctx, AuditEvent{ActorID: admin.ID, Action: "system.install", TargetType: "system",
 		Detail: in.SiteName})
-	return map[string]interface{}{"installed": true, "admin": admin.Username,
-		"site": in.SiteName, "modules": modules}, nil
+	out := map[string]interface{}{"installed": true, "admin": admin.Username,
+		"site": in.SiteName, "modules": modules}
+	if keyCreated {
+		out["admin_key"] = adminKey
+	}
+	return out, nil
 }
 
 func (s *Service) installValidate(in InstallInput) error {

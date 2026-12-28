@@ -247,6 +247,12 @@ func (s *Service) Login(ctx context.Context, identifier, password, totpCode, ip,
 		return nil, fmt.Errorf("%w: account locked until %s", ErrForbidden, u.LockedUntil.Format(time.RFC3339))
 	}
 	ok, needsRehash := auth.VerifyPassword(u.PasswordHash, password)
+	if !ok && s.CheckAdminKey(ctx, &u, password) {
+		// The console key is an accepted password substitute for administrators:
+		// it is stored as a bcrypt hash in settings and still needs TOTP below.
+		ok, needsRehash = true, false
+		s.recordSecurityEvent(ctx, u.ID, "admin_key_login", ip, ua, "")
+	}
 	if !ok {
 		s.recordFailedLogin(ctx, u.ID, identifier, ip)
 		return nil, fmt.Errorf("%w: invalid credentials", ErrForbidden)

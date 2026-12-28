@@ -279,6 +279,9 @@ func (s *Service) applyMailSettings(ctx context.Context) error {
 	if v := s.settingString(ctx, "mail.api_key", ""); v != "" {
 		cfg.APIKey = v
 	}
+	if v := s.settingString(ctx, "mail.encryption", ""); v != "" {
+		cfg.Encryption = v
+	}
 	if v := s.settingString(ctx, "mail.port", ""); v != "" {
 		var p int
 		if _, err := fmt.Sscan(v, &p); err == nil && p > 0 {

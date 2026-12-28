@@ -78,99 +78,217 @@ func (m *Mailer) Send(ctx context.Context, to, subject, html, text string) error
 }
 
 func (m *Mailer) sendSMTP(to, subject, html, text string) error {
-	addr := net.JoinHostPort(m.cfg.Host, strconv.Itoa(m.cfg.Port))
-	var auth smtp.Auth
-	if m.cfg.Username != "" {
-		auth = smtp.PlainAuth("", m.cfg.Username, m.cfg.Password, m.cfg.Host)
+	host, port := normalizeSMTPHost(m.cfg.Host, m.cfg.Port)
+	if host == "" {
+		return errors.New("SMTP 主机为空")
 	}
-	msg := buildMIME(m.cfg.From, to, subject, html, text)
+	addr := net.JoinHostPort(host, strconv.Itoa(port))
 
-	// Port 465 uses implicit TLS; otherwise opportunistic STARTTLS.
-	if m.cfg.Port == 465 {
-		conn, err := tls.Dial("tcp", addr, &tls.Config{ServerName: m.cfg.Host, MinVersion: tls.VersionTLS12})
-		if err != nil {
-			return err
+	// Encryption is explicit now. Previously we only looked at the port, so a
+	// 587 server that wants SSL (or a 465 one behind a proxy) failed with an
+	// opaque handshake error. Empty keeps the old port-based guess.
+	mode := strings.ToLower(strings.TrimSpace(m.cfg.Encryption))
+	switch mode {
+	case "ssl", "tls", "smtps":
+		mode = "ssl"
+	case "starttls", "tls_starttls":
+		mode = "starttls"
+	case "none", "plain", "off":
+		mode = "none"
+	case "":
+		if port == 465 {
+			mode = "ssl"
+		} else {
+			mode = "starttls"
 		}
-		c, err := smtp.NewClient(conn, m.cfg.Host)
-		if err != nil {
-			return err
-		}
-		defer c.Close()
-		if auth != nil {
-			if err := c.Auth(auth); err != nil {
-				return err
-			}
-		}
-		// The SMTP envelope wants a bare address; the display name belongs only
-		// in the From header.
-		if err := c.Mail(extractEmail(m.cfg.From)); err != nil {
-			return err
-		}
-		if err := c.Rcpt(to); err != nil {
-			return err
-		}
-		w, err := c.Data()
-		if err != nil {
-			return err
-		}
-		if _, err := w.Write([]byte(msg)); err != nil {
-			return err
-		}
-		if err := w.Close(); err != nil {
-			return err
-		}
-		return c.Quit()
+	default:
+		return fmt.Errorf("未知的加密方式 %q（可选 ssl / starttls / none）", m.cfg.Encryption)
 	}
-	c, err := smtp.Dial(addr)
+
+	dialer := &net.Dialer{Timeout: 12 * time.Second}
+	var conn net.Conn
+	var err error
+	if mode == "ssl" {
+		conn, err = tls.DialWithDialer(dialer, "tcp", addr,
+			&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+	} else {
+		conn, err = dialer.Dial("tcp", addr)
+	}
 	if err != nil {
-		return err
+		return smtpFriendly(err, mode, port)
+	}
+	defer conn.Close()
+	// One deadline covers greeting, auth and the DATA phase: a stuck server must
+	// not hold the HTTP request that triggered the mail.
+	_ = conn.SetDeadline(time.Now().Add(45 * time.Second))
+
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		return smtpFriendly(err, mode, port)
 	}
 	defer c.Close()
-	if ok, _ := c.Extension("STARTTLS"); ok {
-		if err := c.StartTLS(&tls.Config{ServerName: m.cfg.Host, MinVersion: tls.VersionTLS12}); err != nil {
-			return err
+
+	if mode == "starttls" {
+		if ok, _ := c.Extension("STARTTLS"); !ok {
+			return fmt.Errorf("服务器没有提供 STARTTLS：请把加密方式改成 SSL（通常配 465 端口）")
+		}
+		if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
+			return smtpFriendly(err, mode, port)
 		}
 	}
-	if auth != nil {
+
+	if m.cfg.Username != "" {
+		auth := smtp.PlainAuth("", m.cfg.Username, m.cfg.Password, host)
 		if err := c.Auth(auth); err != nil {
-			return err
+			return smtpFriendly(err, mode, port)
 		}
 	}
-	if err := c.Mail(extractEmail(m.cfg.From)); err != nil {
-		return err
+
+	from := extractEmail(m.cfg.From)
+	if from == "" {
+		from = strings.TrimSpace(m.cfg.Username)
+	}
+	if err := c.Mail(from); err != nil {
+		return smtpFriendly(fmt.Errorf("MAIL FROM <%s>: %w", from, err), mode, port)
 	}
 	if err := c.Rcpt(to); err != nil {
-		return err
+		return smtpFriendly(fmt.Errorf("RCPT TO <%s>: %w", to, err), mode, port)
 	}
 	w, err := c.Data()
 	if err != nil {
-		return err
+		return smtpFriendly(err, mode, port)
 	}
-	if _, err := w.Write([]byte(msg)); err != nil {
-		return err
+	if _, err := w.Write([]byte(buildMIME(from, to, subject, html, text))); err != nil {
+		return smtpFriendly(err, mode, port)
 	}
 	if err := w.Close(); err != nil {
-		return err
+		return smtpFriendly(err, mode, port)
 	}
-	return c.Quit()
+	if err := c.Quit(); err != nil {
+		// Some providers close right after accepting DATA; the message is
+		// already queued, so a QUIT error is not a delivery failure.
+		log.Debug().Err(err).Msg("smtp quit after delivery")
+	}
+	return nil
+}
+
+// normalizeSMTPHost accepts what people actually paste into the host field:
+// "smtp.qq.com", "smtp.qq.com:465", "smtps://smtp.qq.com". The port argument
+// wins unless the host itself carries one.
+func normalizeSMTPHost(raw string, port int) (string, int) {
+	h := strings.TrimSpace(raw)
+	h = strings.TrimPrefix(h, "smtps://")
+	h = strings.TrimPrefix(h, "smtp://")
+	h = strings.TrimPrefix(h, "tls://")
+	h = strings.TrimSuffix(h, "/")
+	if i := strings.LastIndex(h, ":"); i > 0 && !strings.Contains(h[i:], "]") {
+		if p, err := strconv.Atoi(h[i+1:]); err == nil && p > 0 && p < 65536 {
+			port = p
+			h = h[:i]
+		}
+	}
+	if port <= 0 || port > 65535 {
+		port = 587
+	}
+	return strings.TrimSpace(h), port
+}
+
+// smtpFriendly turns terse Go/network errors into something an administrator
+// can act on, while keeping the raw error for logs and the API payload.
+func smtpFriendly(err error, mode string, port int) error {
+	raw := err.Error()
+	low := strings.ToLower(raw)
+	hint := ""
+	switch {
+	case strings.Contains(low, "535") || strings.Contains(low, "authentication failed") ||
+		strings.Contains(low, "username and password not accepted"):
+		hint = "账号或授权码不正确：这里要填邮箱的 SMTP 授权码，不是登录密码"
+	case strings.Contains(low, "550") || strings.Contains(low, "553") ||
+		strings.Contains(low, "sender address rejected") || strings.Contains(low, "mail from"):
+		hint = "发件地址被拒绝：发件人要等于登录邮箱，或该邮箱未开启 SMTP 发信"
+	case strings.Contains(low, "timeout") || strings.Contains(low, "deadline exceeded"):
+		hint = "连接超时：端口和加密方式大概率不匹配（465 用 SSL，587 用 STARTTLS）"
+	case strings.Contains(low, "certificate") || strings.Contains(low, "x509"):
+		hint = "证书校验失败：主机名与证书不一致，或服务器用了自签证书"
+	case strings.Contains(low, "no such host") || strings.Contains(low, "connection refused") ||
+		strings.Contains(low, "network is unreachable"):
+		hint = "连不上邮件服务器：检查主机、端口与服务器出网权限"
+	case strings.Contains(low, "eof") || strings.Contains(low, "broken pipe"):
+		hint = "服务器在握手阶段断开：通常是加密方式选错（可试 SSL/465）"
+	}
+	if hint == "" {
+		hint = fmt.Sprintf("发信失败（加密方式 %s，端口 %d）", mode, port)
+	}
+	return fmt.Errorf("%s；原始错误：%s", hint, raw)
 }
 
 func buildMIME(from, to, subject, html, text string) string {
 	boundary := "of-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	host := "openforum.local"
+	if i := strings.IndexByte(from, '@'); i > 0 {
+		host = from[i+1:]
+	}
 	var b strings.Builder
-	b.WriteString("From: " + from + "\r\n")
-	b.WriteString("To: " + to + "\r\n")
+	b.WriteString("From: " + formatAddress(from) + "\r\n")
+	b.WriteString("To: " + formatAddress(to) + "\r\n")
 	b.WriteString("Subject: " + encodeHeader(subject) + "\r\n")
-	b.WriteString("MIME-Version: 1.0\r\n")
 	b.WriteString("Date: " + time.Now().Format(time.RFC1123Z) + "\r\n")
+	b.WriteString("Message-ID: <" + strconv.FormatInt(time.Now().UnixNano(), 36) + "." +
+		strconv.FormatInt(time.Now().Unix()%100000, 36) + "@" + host + ">\r\n")
+	b.WriteString("MIME-Version: 1.0\r\n")
+	b.WriteString("X-Mailer: OpenForum\r\n")
 	b.WriteString("Content-Type: multipart/alternative; boundary=\"" + boundary + "\"\r\n\r\n")
-	b.WriteString("--" + boundary + "\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n" + text + "\r\n")
-	b.WriteString("--" + boundary + "\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n" + html + "\r\n")
-	b.WriteString("--" + boundary + "--\r\n")
+	b.WriteString("--" + boundary + "\r\n")
+	b.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
+	b.WriteString("Content-Transfer-Encoding: base64\r\n\r\n")
+	b.WriteString(wrapBase64(text))
+	b.WriteString("\r\n--" + boundary + "\r\n")
+	b.WriteString("Content-Type: text/html; charset=UTF-8\r\n")
+	b.WriteString("Content-Transfer-Encoding: base64\r\n\r\n")
+	b.WriteString(wrapBase64(html))
+	b.WriteString("\r\n--" + boundary + "--\r\n")
 	return b.String()
 }
 
+// wrapBase64 keeps lines inside the 76-character SMTP limit; long single lines
+// are a classic reason Chinese mail renders as a wall of garbled characters.
+func wrapBase64(s string) string {
+	enc := base64.StdEncoding.EncodeToString([]byte(s))
+	var b strings.Builder
+	for len(enc) > 76 {
+		b.WriteString(enc[:76] + "\r\n")
+		enc = enc[76:]
+	}
+	b.WriteString(enc)
+	return b.String()
+}
+
+// formatAddress encodes a non-ASCII display name so QQ/163/Outlook show the
+// brand instead of mojibake.
+func formatAddress(s string) string {
+	addr := extractEmail(s)
+	name := extractName(s)
+	if name == "" || addr == "" {
+		return strings.TrimSpace(s)
+	}
+	if name == addr {
+		return addr
+	}
+	return encodeHeader(name) + " <" + addr + ">"
+}
+
 func encodeHeader(s string) string {
+	// ASCII-only subjects stay readable in clients; anything else is encoded.
+	ascii := true
+	for _, r := range s {
+		if r > 126 || r < 32 {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return s
+	}
 	return "=?UTF-8?B?" + base64.StdEncoding.EncodeToString([]byte(s)) + "?="
 }
 

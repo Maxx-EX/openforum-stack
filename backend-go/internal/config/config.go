@@ -106,6 +106,9 @@ type MailConfig struct {
 	Password string `mapstructure:"password"`
 	From     string `mapstructure:"from"`
 	APIKey   string `mapstructure:"api_key"`
+	// Encryption is ssl (implicit TLS, port 465) | starttls (587) | none.
+	// Empty means "decide from the port", which keeps old configs working.
+	Encryption string `mapstructure:"encryption"`
 }
 
 type SMSConfig struct {
@@ -315,7 +318,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("video.workers", 2)
 	v.SetDefault("video.segment_time", 6)
 
-	v.SetDefault("app.version", "1.1.3")
+	v.SetDefault("app.version", "1.1.4")
 	v.SetDefault("app.edition", "full")
 	v.SetDefault("payment.provider", "manual")
 	v.SetDefault("payment.stripe_secret", "")
@@ -371,7 +374,7 @@ func (c *Config) normalize() {
 			c.DB.Host, c.DB.Port, c.DB.User, c.DB.Password, c.DB.Name, c.DB.SSLMode)
 	}
 	if c.App.Version == "" {
-		c.App.Version = "1.1.3"
+		c.App.Version = "1.1.4"
 	}
 	if c.App.Edition == "" {
 		c.App.Edition = c.Modules.Edition
