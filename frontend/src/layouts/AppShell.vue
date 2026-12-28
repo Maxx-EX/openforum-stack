@@ -136,8 +136,8 @@ function onSearch(e: Event) {
             </router-link>
           </template>
           <template v-else>
-            <router-link to="/login" class="btn btn--ghost btn--sm">登录</router-link>
-            <router-link to="/register" class="btn btn--primary btn--sm">加入</router-link>
+            <router-link to="/login" class="btn btn--ghost btn--sm">{{ t('nav.login') }}</router-link>
+            <router-link to="/register" class="btn btn--primary btn--sm">{{ t('nav.register') }}</router-link>
           </template>
         </div>
       </div>

@@ -95,9 +95,9 @@ onMounted(async () => {
         <p class="hero__slogan">{{ siteTagline }}</p>
         <p class="muted hero__sub">Open · Collaborate · Share — {{ t('home.heroSub') }}</p>
         <div class="row wrap">
-          <router-link v-if="!auth.isAuthed" to="/register" class="btn btn--primary">创建账号</router-link>
+          <router-link v-if="!auth.isAuthed" to="/register" class="btn btn--primary">{{ t('home.createAccount') }}</router-link>
           <router-link v-else to="/compose" class="btn btn--primary">写第一篇帖子</router-link>
-          <router-link to="/channels" class="btn">浏览频道</router-link>
+          <router-link to="/channels" class="btn">{{ t('home.browseChannels') }}</router-link>
         </div>
       </div>
       <div class="hero__art" aria-hidden="true">
@@ -124,7 +124,7 @@ onMounted(async () => {
           <div class="seg">
             <button :class="{ on: sort === 'hot' }" @click="pickSort('hot')">{{ t('home.hot') }}</button>
             <button :class="{ on: sort === 'new' }" @click="pickSort('new')">{{ t('home.latest') }}</button>
-            <button :class="{ on: sort === 'top' }" @click="pickSort('top')">最佳</button>
+            <button :class="{ on: sort === 'top' }" @click="pickSort('top')">{{ t('home.best') }}</button>
           </div>
         </div>
 
@@ -153,7 +153,7 @@ onMounted(async () => {
               <span class="faint">{{ t.post_count }}</span>
             </router-link>
           </div>
-          <p v-else class="faint" style="font-size: 13px; margin: 0">暂无标签</p>
+          <p v-else class="faint" style="font-size: 13px; margin: 0">{{ t('home.noTags') }}</p>
         </section>
 
         <section v-if="followedTags.length" class="card card--pad">
@@ -166,14 +166,14 @@ onMounted(async () => {
         </section>
 
         <section v-if="people.length" class="card card--pad">
-          <h3>值得关注</h3>
+          <h3>{{ t('home.suggested') }}</h3>
           <ul class="people">
             <li v-for="u in people.slice(0, 5)" :key="u.id" class="row">
               <router-link :to="`/u/${u.username}`" class="row grow" style="min-width: 0">
                 <UserAvatar :src="u.avatar_url" :name="u.nickname || u.username" :size="34" />
                 <span class="col" style="gap: 0; min-width: 0">
                   <span class="people__name">{{ u.nickname || u.username }}</span>
-                  <span class="faint people__sig">{{ u.signature || '这个人很安静' }}</span>
+                  <span class="faint people__sig">{{ u.signature || t('home.quiet') }}</span>
                 </span>
               </router-link>
             </li>
@@ -181,10 +181,8 @@ onMounted(async () => {
         </section>
 
         <section class="card card--pad about">
-          <h3>关于</h3>
-          <p class="faint" style="font-size: 13px; margin: 0">
-            由 Go + Python + Vue 构建，支持 PWA 安装与浏览器推送，无任何原生客户端。
-          </p>
+          <h3>{{ t('home.about') }}</h3>
+          <p class="faint" style="font-size: 13px; margin: 0">{{ t('home.aboutText') }}</p>
         </section>
       </aside>
     </div>
