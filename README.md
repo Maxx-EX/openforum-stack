@@ -27,6 +27,7 @@ Vue 3 + TypeScript     ──  SPA + PWA (manifest/SW) ──┘
 - **AI**：机器审核（可降级为敏感词）、自动摘要与标签、相似推荐、语义搜索。
 - **交付**：6 个版本清单（lite → enterprise）、一键安装/升级/备份/恢复/回滚、Docker Compose、离线安装。
 - **PWA**：可安装、离线壳、Web Push（浏览器推送，不是原生推送）。
+- **邮件**：验证码与通知邮件模板可在后台直接改（占位符、预览、单项恢复默认），保存即生效。
 - **多语言**：中文 / English 双语界面，顶栏一键切换并对本机记忆；验证码邮件双语一份，不猜收件人语言。详见 [docs/I18N.md](docs/I18N.md)。
 - **第三方登录**：GitHub / Google / Gitee / 自定义 OAuth，后台填 Client ID / Secret 即时生效，登录页出现对应按钮。详见 [docs/OAUTH.md](docs/OAUTH.md)。
 

@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"gorm.io/gorm"
@@ -91,15 +90,12 @@ func (s *Service) sendNotificationEmail(in NotifyInput) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var u model.User
-	if err := s.DB.WithContext(ctx).Select("id, email").Take(&u, in.UserID).Error; err != nil || u.Email == nil {
+	if err := s.DB.WithContext(ctx).Select("id, email, username").Take(&u, in.UserID).Error; err != nil || u.Email == nil {
 		return
 	}
-	html := fmt.Sprintf(`<div style="font-family:system-ui,sans-serif;max-width:520px;margin:0 auto;padding:24px">
-<h3 style="margin:0 0 8px">%s</h3><p style="color:#444">%s</p>
-<p style="margin-top:20px"><a href="%s" style="background:#2563eb;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Open %s</a></p>
-</div>`, in.Title, in.Body, s.Cfg.App.BaseURL, s.Cfg.App.Name)
+	subject, html := s.notifyMail(ctx, in.Title, in.Body, s.Cfg.App.BaseURL, u.Username)
 	if mailer := s.currentMail(); mailer != nil {
-		_ = mailer.Send(ctx, *u.Email, in.Title+" - "+s.Cfg.App.Name, html, in.Title+"\n"+in.Body)
+		_ = mailer.Send(ctx, *u.Email, subject, html, in.Title+"\n"+in.Body)
 	}
 }
 

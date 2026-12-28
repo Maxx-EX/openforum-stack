@@ -27,3 +27,24 @@ func (h *Handler) MailConfigure(c *gin.Context) {
 	}
 	httpx.OK(c, res)
 }
+
+// MailTemplates handles GET /admin/mail/templates: live templates + shipped
+// defaults, so the console can edit and restore without a reload.
+func (h *Handler) MailTemplates(c *gin.Context) {
+	httpx.OK(c, h.Svc.MailTemplates(c.Request.Context()))
+}
+
+// MailTemplatesSave handles POST /admin/mail/templates.
+func (h *Handler) MailTemplatesSave(c *gin.Context) {
+	var in service.MailTemplates
+	if !h.bind(c, &in) {
+		return
+	}
+	u := me(c)
+	out, err := h.Svc.SetMailTemplates(c.Request.Context(), u.UserID, in)
+	if err != nil {
+		h.err(c, err)
+		return
+	}
+	httpx.OK(c, out)
+}

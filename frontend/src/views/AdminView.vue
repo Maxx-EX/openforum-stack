@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { api, errorMessage } from '@/api/http'
-import { oauthApi, type OAuthAdminConfig } from '@/api'
+import { mailTemplateApi, oauthApi, type MailTemplates, type OAuthAdminConfig } from '@/api'
 import { formatDate } from '@/utils/time'
 import { useUiStore } from '@/stores/ui'
 import { useAuthStore } from '@/stores/auth'
@@ -39,6 +39,64 @@ const security = ref<{ checks: Array<{ key: string; title: string; status: strin
 
 async function loadSecurity() {
   security.value = await api.get('/admin/security/checklist')
+}
+
+const mailTpl = ref<MailTemplates | null>(null)
+const mailTplBusy = ref(false)
+const mailTplView = ref<'verify' | 'notify'>('verify')
+
+async function loadMailTemplates() {
+  mailTpl.value = await mailTemplateApi.get()
+}
+
+async function saveMailTemplates() {
+  if (!mailTpl.value) return
+  mailTplBusy.value = true
+  try {
+    mailTpl.value = await mailTemplateApi.save({
+      verify_subject: mailTpl.value.verify_subject,
+      verify_html: mailTpl.value.verify_html,
+      notify_subject: mailTpl.value.notify_subject,
+      notify_html: mailTpl.value.notify_html,
+    })
+    ui.toast('邮件模板已保存，下一封邮件生效', 'success')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    mailTplBusy.value = false
+  }
+}
+
+async function resetMailTemplate(field: 'verify_subject' | 'verify_html' | 'notify_subject' | 'notify_html') {
+  if (!mailTpl.value) return
+  mailTplBusy.value = true
+  try {
+    mailTpl.value = await mailTemplateApi.save({ [field]: '-' } as Partial<MailTemplates>)
+    ui.toast('已恢复默认', 'success')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    mailTplBusy.value = false
+  }
+}
+
+function mailPreview(html: string) {
+  const map: Record<string, string> = {
+    code: '482913',
+    site: 'OpenForum',
+    title: 'Verify your email',
+    title_zh: '验证你的邮箱',
+    expires: '5 minutes',
+    body: '有人回复了你的帖子。',
+    link: 'https://example.com/p/1',
+    username: 'ada',
+  }
+  return html.split('{{').map((chunk) => {
+    const end = chunk.indexOf('}}')
+    if (end < 0) return chunk
+    const key = chunk.slice(0, end)
+    return (map[key] ?? `{{${key}}}`) + chunk.slice(end + 2)
+  }).join('')
 }
 
 const oauthCfg = ref<OAuthAdminConfig | null>(null)
@@ -256,6 +314,7 @@ async function loadTab() {
       if (!mailPresets.value.length) await loadMailPresets()
       if (!security.value.checks.length) await loadSecurity()
       await loadOAuth()
+      await loadMailTemplates()
       settings.value = await api.get('/admin/settings')
       settingDraft.value = Object.fromEntries(settings.value.map((s) => [s.key, s.value]))
     } else if (tab.value === 'audit') {
@@ -681,6 +740,62 @@ onMounted(loadTab)
             </p>
           </section>
 
+          <section v-if="mailTpl" class="card card--pad" id="mail-templates" style="margin-bottom: 14px">
+            <h3 style="margin: 0 0 4px; font-size: 14px">邮件内容（可自定义）</h3>
+            <p class="faint" style="margin: 0; font-size: 12px">
+              改完保存即生效，下一封邮件就用新模板。占位符：
+              <code v-for="v in mailTpl.vars" :key="v" style="margin-right: 6px">{{ v }}</code>
+            </p>
+            <div class="row" style="gap: 8px; margin: 10px 0 12px">
+              <button class="btn btn--sm" :class="{ 'btn--primary': mailTplView === 'verify' }" @click="mailTplView = 'verify'">验证码邮件</button>
+              <button class="btn btn--sm" :class="{ 'btn--primary': mailTplView === 'notify' }" @click="mailTplView = 'notify'">通知邮件</button>
+            </div>
+            <template v-if="mailTplView === 'verify'">
+              <div class="field">
+                <label v-pre>标题</label>
+                <div class="row" style="gap: 6px">
+                  <input v-model="mailTpl.verify_subject" class="input" />
+                  <button class="btn btn--sm" :disabled="mailTplBusy" @click="resetMailTemplate('verify_subject')">默认</button>
+                </div>
+              </div>
+              <div class="field">
+                <label v-pre>正文 HTML（必须含 {{code}}）</label>
+                <textarea v-model="mailTpl.verify_html" class="input" rows="10" style="font-family: ui-monospace, monospace; font-size: 12px" />
+                <div class="row" style="gap: 6px; margin-top: 6px">
+                  <button class="btn btn--sm" :disabled="mailTplBusy" @click="resetMailTemplate('verify_html')">恢复默认正文</button>
+                </div>
+              </div>
+              <details style="margin-top: 8px">
+                <summary class="faint" style="font-size: 12.5px; cursor: pointer">预览（示例数据）</summary>
+                <div class="mail-preview" v-html="mailPreview(mailTpl.verify_html)" />
+              </details>
+            </template>
+            <template v-else>
+              <div class="field">
+                <label>标题</label>
+                <div class="row" style="gap: 6px">
+                  <input v-model="mailTpl.notify_subject" class="input" />
+                  <button class="btn btn--sm" :disabled="mailTplBusy" @click="resetMailTemplate('notify_subject')">默认</button>
+                </div>
+              </div>
+              <div class="field">
+                <label v-pre>正文 HTML（必须含 {{body}}）</label>
+                <textarea v-model="mailTpl.notify_html" class="input" rows="10" style="font-family: ui-monospace, monospace; font-size: 12px" />
+                <div class="row" style="gap: 6px; margin-top: 6px">
+                  <button class="btn btn--sm" :disabled="mailTplBusy" @click="resetMailTemplate('notify_html')">恢复默认正文</button>
+                </div>
+              </div>
+              <details style="margin-top: 8px">
+                <summary class="faint" style="font-size: 12.5px; cursor: pointer">预览（示例数据）</summary>
+                <div class="mail-preview" v-html="mailPreview(mailTpl.notify_html)" />
+              </details>
+            </template>
+            <div class="row" style="gap: 8px; margin-top: 12px">
+              <button class="btn btn--primary btn--sm" :disabled="mailTplBusy" @click="saveMailTemplates">保存模板</button>
+              <span class="faint" style="font-size: 12px">留空不修改；点「默认」只重置那一项。</span>
+            </div>
+          </section>
+
           <section class="card card--pad" style="margin-bottom: 14px">
             <div class="row row--between" style="gap: 10px; flex-wrap: wrap">
               <div>
@@ -794,6 +909,7 @@ onMounted(loadTab)
 
 <style scoped>
 .mail-banner { border-left: 3px solid var(--accent); }
+.mail-preview { margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: #fff; color: #111; }
 .oauth-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
 .oauth-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--bg-soft); }
 .oauth-card .field { margin-bottom: 8px; }

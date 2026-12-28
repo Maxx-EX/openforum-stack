@@ -331,6 +331,25 @@ export interface OAuthAdminConfig {
   providers: OAuthProviderView[]
 }
 
+export interface MailTemplates {
+  verify_subject: string
+  verify_html: string
+  notify_subject: string
+  notify_html: string
+  vars: string[]
+  defaults: {
+    verify_subject: string
+    verify_html: string
+    notify_subject: string
+    notify_html: string
+  }
+}
+
+export const mailTemplateApi = {
+  get: () => api.get<MailTemplates>('/admin/mail/templates'),
+  save: (payload: Partial<MailTemplates>) => api.post<MailTemplates>('/admin/mail/templates', payload),
+}
+
 export const oauthApi = {
   providers: () => api.get<Array<{ name: string; url: string }>>('/oauth/providers'),
   admin: () => api.get<OAuthAdminConfig>('/admin/oauth'),
