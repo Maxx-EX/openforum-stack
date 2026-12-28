@@ -361,6 +361,7 @@ export const userApi = {
 }
 
 export interface UserPreferences {
+  locale?: 'zh' | 'en'
   watermark_mode: 'off' | 'name' | 'id'
   watermark_name: string
   watermark_id: string
@@ -371,6 +372,7 @@ export interface UserPreferences {
 export const preferencesApi = {
   get: () => api.get<UserPreferences>('/me/preferences'),
   setWatermark: (mode: string) => api.put<UserPreferences>('/me/preferences', { watermark_mode: mode }),
+  setLocale: (locale: 'zh' | 'en') => api.put<UserPreferences>('/me/preferences', { locale }),
 }
 
 export const reportApi = {

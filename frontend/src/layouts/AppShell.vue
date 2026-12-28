@@ -10,7 +10,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useNotificationStore } from '@/stores/notifications'
 import { useUiStore } from '@/stores/ui'
 import { socket } from '@/utils/socket'
-import { systemApi } from '@/api'
+import { preferencesApi, systemApi } from '@/api'
 import { useI18n } from '@/i18n'
 
 const route = useRoute()
@@ -20,6 +20,12 @@ const ui = useUiStore()
 const notifications = useNotificationStore()
 const modules = useModuleFlags()
 const { t, toggleLocale, locale } = useI18n()
+
+function switchLang() {
+  toggleLocale()
+  // Signed-in readers expect the choice to follow them to the next device.
+  if (auth.isAuthed) preferencesApi.setLocale(locale.value).catch(() => {})
+}
 
 const nav = computed(() =>
   [
@@ -112,7 +118,7 @@ function onSearch(e: Event) {
           <button class="icon-btn" :title="ui.theme === 'dark' ? t('theme.toLight') : t('theme.toDark')" @click="ui.toggleTheme()">
             <el-icon><Moon v-if="ui.theme === 'dark'" /><Sunny v-else /></el-icon>
           </button>
-          <button class="icon-btn lang-btn" :title="t('lang.label')" @click="toggleLocale()">
+          <button class="icon-btn lang-btn" :title="t('lang.label')" @click="switchLang()">
             {{ locale === 'zh' ? 'EN' : '中' }}
           </button>
           <router-link v-if="auth.isStaff" to="/admin" class="icon-btn" :title="t('nav.admin')">

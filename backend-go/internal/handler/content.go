@@ -479,13 +479,22 @@ func (h *Handler) MyPreferences(c *gin.Context) {
 func (h *Handler) SetPreferences(c *gin.Context) {
 	var in struct {
 		WatermarkMode string `json:"watermark_mode"`
+		Locale        string `json:"locale"`
 	}
 	if !h.bind(c, &in) {
 		return
 	}
-	if err := h.Svc.SetWatermarkMode(c.Request.Context(), me(c).UserID, in.WatermarkMode); err != nil {
-		h.err(c, err)
-		return
+	if in.WatermarkMode != "" {
+		if err := h.Svc.SetWatermarkMode(c.Request.Context(), me(c).UserID, in.WatermarkMode); err != nil {
+			h.err(c, err)
+			return
+		}
+	}
+	if in.Locale != "" {
+		if err := h.Svc.SetLocale(c.Request.Context(), me(c).UserID, in.Locale); err != nil {
+			h.err(c, err)
+			return
+		}
 	}
 	prefs, err := h.Svc.GetUserPreferences(c.Request.Context(), me(c).UserID)
 	if err != nil {

@@ -2,6 +2,8 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { authApi, type AuthResult, type PublicUser } from '@/api'
 import { tokenStore } from '@/api/http'
+import { preferencesApi } from '@/api'
+import { hasLocalChoice, setLocale } from '@/i18n'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<PublicUser | null>(null)
@@ -68,6 +70,16 @@ export const useAuthStore = defineStore('auth', () => {
     }
     try {
       user.value = await authApi.me()
+      // The account language follows the person across devices, but an explicit
+      // choice on this device (shared computer) stays in charge.
+      if (!hasLocalChoice()) {
+        try {
+          const prefs = await preferencesApi.get()
+          if (prefs.locale) setLocale(prefs.locale)
+        } catch {
+          /* preferences are optional; keep the detected language */
+        }
+      }
     } catch {
       tokenStore.clear()
       user.value = null

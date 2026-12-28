@@ -13,6 +13,11 @@ import { useI18n } from '@/i18n'
 const auth = useAuthStore()
 const ui = useUiStore()
 const { t, locale, setLocale } = useI18n()
+
+function chooseLocale(l: 'zh' | 'en') {
+  setLocale(l)
+  preferencesApi.setLocale(l).catch(() => {})
+}
 const notifications = useNotificationStore()
 const router = useRouter()
 
@@ -341,8 +346,8 @@ onMounted(async () => {
           <h3 style="font-size: 15px; margin: 4px 0 2px">{{ t('settings.language') }}</h3>
           <p class="faint" style="font-size: 13px; margin: 0 0 10px">{{ t('settings.languageHint') }}</p>
           <div class="row" style="gap: 10px">
-            <button class="btn btn--sm" :class="{ 'btn--primary': locale === 'zh' }" @click="setLocale('zh')">中文</button>
-            <button class="btn btn--sm" :class="{ 'btn--primary': locale === 'en' }" @click="setLocale('en')">English</button>
+            <button class="btn btn--sm" :class="{ 'btn--primary': locale === 'zh' }" @click="chooseLocale('zh')">中文</button>
+            <button class="btn btn--sm" :class="{ 'btn--primary': locale === 'en' }" @click="chooseLocale('en')">English</button>
           </div>
           <p v-if="systemApi" class="faint" style="font-size: 12px; margin-top: 14px">OpenForum · AGPL-3.0 · 开放 · 协作 · 共享</p>
         </template>

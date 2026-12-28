@@ -25,6 +25,9 @@ func ShortUserCode(publicID string) string {
 
 // UserPreferences is the payload of /me/preferences.
 type UserPreferences struct {
+	// Locale is the account-level interface language: zh or en. Empty means the
+	// person never chose one, so the browser decides.
+	Locale        string   `json:"locale"`
 	WatermarkMode string   `json:"watermark_mode"`
 	WatermarkName string   `json:"watermark_name"`
 	WatermarkID   string   `json:"watermark_id"`
@@ -53,6 +56,7 @@ func (s *Service) GetUserPreferences(ctx context.Context, userID uint64) (*UserP
 		name = u.Username
 	}
 	return &UserPreferences{
+		Locale:        normalizeLocale(setting.Locale),
 		WatermarkMode: mode,
 		WatermarkName: "© " + name,
 		WatermarkID:   ShortUserCode(u.PublicID),
@@ -130,4 +134,37 @@ func describeWatermark(mode, text string) string {
 		return ""
 	}
 	return fmt.Sprintf("%s:%s", mode, text)
+}
+
+// normalizeLocale maps stored variants (zh-CN, en-US) onto the two dictionaries
+// we actually ship. Unknown values fall back to Chinese, the source language.
+func normalizeLocale(v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	switch {
+	case strings.HasPrefix(v, "en"):
+		return "en"
+	case strings.HasPrefix(v, "zh"):
+		return "zh"
+	}
+	return "zh"
+}
+
+// SetLocale stores the interface language on the account so it follows the
+// person across devices; the local override still wins on a shared machine.
+func (s *Service) SetLocale(ctx context.Context, userID uint64, locale string) error {
+	locale = strings.ToLower(strings.TrimSpace(locale))
+	if locale != "zh" && locale != "en" {
+		return Invalid("locale must be zh or en")
+	}
+	var setting model.UserSetting
+	err := s.DB.WithContext(ctx).Where("user_id = ?", userID).Take(&setting).Error
+	if err != nil {
+		setting = model.UserSetting{UserID: userID, Locale: locale, Timezone: "UTC",
+			DMPrivacy: "everyone", ShowOnline: true, WatermarkMode: watermark.ModeName}
+		if err := s.DB.WithContext(ctx).Create(&setting).Error; err != nil {
+			return err
+		}
+		return nil
+	}
+	return s.DB.WithContext(ctx).Model(&setting).Update("locale", locale).Error
 }

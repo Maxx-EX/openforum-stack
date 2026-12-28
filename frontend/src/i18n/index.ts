@@ -223,6 +223,16 @@ function detect(): Locale {
 
 export const locale = ref<Locale>(detect())
 
+/** True when this device has an explicit choice, which outranks the account. */
+export function hasLocalChoice(): boolean {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+    return saved === 'zh' || saved === 'en'
+  } catch {
+    return false
+  }
+}
+
 function applyHtmlLang(l: Locale) {
   if (typeof document !== 'undefined') document.documentElement.lang = l === 'zh' ? 'zh-CN' : 'en'
 }
