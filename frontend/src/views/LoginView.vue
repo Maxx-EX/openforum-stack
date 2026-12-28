@@ -6,6 +6,7 @@ import { errorMessage, ApiError } from '@/api/http'
 import { useUiStore } from '@/stores/ui'
 import CaptchaField from '@/components/CaptchaField.vue'
 import { oauthApi } from '@/api'
+import { useI18n } from '@/i18n'
 
 const route = useRoute()
 const router = useRouter()
@@ -19,6 +20,7 @@ const needTotp = ref(false)
 const needCaptcha = ref(false)
 const captchaTicket = ref('')
 const error = ref('')
+const { t } = useI18n()
 const oauth = ref<Array<{ name: string; url: string }>>([])
 const oauthLabels: Record<string, string> = {
   github: 'GitHub',
@@ -35,7 +37,7 @@ onMounted(async () => {
     oauth.value = []
   }
   const err = route.query.oauth_error
-  if (err) error.value = err === 'access_denied' ? '你取消了授权' : '第三方登录失败，请重试或用账号密码登录'
+  if (err) error.value = err === 'access_denied' ? t('auth.oauthDenied') : t('auth.oauthFailed')
 })
 
 async function submit() {
@@ -72,12 +74,12 @@ function onCaptchaSolved(ticket: string) {
     <section class="auth__art">
       <router-link to="/" class="brand"><span class="brand__mark">OF</span> OpenForum</router-link>
       <div class="auth__pitch">
-        <h1>把讨论留在你自己的服务器上。</h1>
-        <p class="muted">论坛、频道、视频、私信与 AI 审核，一套开源栈，随时自托管。</p>
+        <h1>{{ t('auth.pitch') }}</h1>
+        <p class="muted">{{ t('auth.sub') }}</p>
         <ul class="auth__points">
-          <li>Go 后端 + Python AI 服务</li>
-          <li>响应式 Web 与 PWA，无需安装原生应用</li>
-          <li>模块可插拔：按需启用功能</li>
+          <li>{{ t('auth.point1') }}</li>
+          <li>{{ t('auth.point2') }}</li>
+          <li>{{ t('auth.point3') }}</li>
         </ul>
       </div>
       <p class="faint" style="font-size: 12px">© OpenForum</p>
@@ -85,34 +87,34 @@ function onCaptchaSolved(ticket: string) {
 
     <section class="auth__panel">
       <div class="auth__card">
-        <h2>登录</h2>
-        <p class="muted" style="font-size: 14px">使用用户名或邮箱继续。</p>
+        <h2>{{ t('auth.login') }}</h2>
+        <p class="muted" style="font-size: 14px">{{ t('auth.loginSub') }}</p>
 
         <form @submit.prevent="submit">
           <div class="field">
-            <label for="ident">用户名或邮箱</label>
+            <label for="ident">{{ t('auth.identifier') }}</label>
             <input id="ident" v-model="identifier" class="input" autocomplete="username" placeholder="you@example.com" required />
           </div>
           <div class="field">
-            <label for="pwd">密码</label>
+            <label for="pwd">{{ t('auth.password') }}</label>
             <input id="pwd" v-model="password" type="password" class="input" autocomplete="current-password" placeholder="••••••••" required />
           </div>
           <div v-if="needTotp" class="field">
-            <label for="totp">两步验证码</label>
+            <label for="totp">{{ t('auth.totp') }}</label>
             <input id="totp" v-model="totp" class="input" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" />
           </div>
           <div v-if="needCaptcha" class="field">
-            <label>人机验证</label>
+            <label>{{ t('auth.captcha') }}</label>
             <CaptchaField @solved="onCaptchaSolved" />
           </div>
           <p v-if="error" class="err">{{ error }}</p>
           <button class="btn btn--primary auth__submit" :disabled="auth.loading">
-            {{ auth.loading ? '登录中…' : '登录' }}
+            {{ auth.loading ? t('common.loading') : t('auth.submitLogin') }}
           </button>
         </form>
 
         <div v-if="oauth.length" class="oauth">
-          <div class="oauth__sep"><span>或使用第三方账号</span></div>
+          <div class="oauth__sep"><span>{{ t('auth.or') }}</span></div>
           <div class="oauth__list">
             <a
               v-for="p in oauth"
@@ -123,11 +125,11 @@ function onCaptchaSolved(ticket: string) {
               {{ oauthLabels[p.name] || p.name }}
             </a>
           </div>
-          <p class="faint oauth__hint">授权成功后自动登录；首次使用会创建一个本站账号。</p>
+          <p class="faint oauth__hint">{{ t('auth.oauthHint') }}</p>
         </div>
 
         <p class="muted auth__alt">
-          还没有账号？<router-link to="/register" class="link">立即注册</router-link>
+          {{ t('auth.noAccount') }} <router-link to="/register" class="link">{{ t('nav.register') }}</router-link>
         </p>
       </div>
     </section>

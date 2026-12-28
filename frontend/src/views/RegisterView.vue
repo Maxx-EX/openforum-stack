@@ -4,11 +4,13 @@ import { useRouter } from 'vue-router'
 import CaptchaField from '@/components/CaptchaField.vue'
 import { authApi, verificationApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
+import { useI18n } from '@/i18n'
 import { errorMessage } from '@/api/http'
 import { useUiStore } from '@/stores/ui'
 
 const router = useRouter()
 const auth = useAuthStore()
+const { t } = useI18n()
 const ui = useUiStore()
 
 const username = ref('')
@@ -233,13 +235,13 @@ function friendlyError(e: unknown): string {
 
     <section class="auth__panel">
       <div class="auth__card">
-        <h2>创建账号</h2>
+        <h2>{{ t('auth.register') }}</h2>
         <p v-if="config.ready && !config.registration_enabled" class="err">
           本站当前关闭了注册，请联系管理员开通账号。
         </p>
         <form @submit.prevent="submit">
           <div class="field">
-            <label for="u">用户名</label>
+            <label for="u">{{ t('auth.identifier') }}</label>
             <input
               id="u"
               v-model="username"
@@ -255,11 +257,11 @@ function friendlyError(e: unknown): string {
             <p v-else-if="usernameState === 'bad'" class="hint hint--bad">{{ usernameReason }}</p>
           </div>
           <div class="field">
-            <label for="e">邮箱</label>
+            <label for="e">Email</label>
             <input id="e" v-model="email" type="email" class="input" autocomplete="email" placeholder="you@example.com" required />
           </div>
           <div class="field">
-            <label for="code">邮箱验证码</label>
+            <label for="code">{{ t('auth.emailCode') }}</label>
             <div class="row" style="gap: 8px">
               <input id="code" v-model="code" class="input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" :placeholder="config.email_code_required ? '必填，6 位数字' : '可选，用于验证邮箱'" />
               <button type="button" class="btn btn--sm btn--ghost" :disabled="sending || cooldown > 0" @click="sendCode">
@@ -274,18 +276,18 @@ function friendlyError(e: unknown): string {
             </p>
           </div>
           <div class="field">
-            <label for="p">密码</label>
+            <label for="p">{{ t('auth.password') }}</label>
             <input id="p" v-model="password" type="password" class="input" autocomplete="new-password" placeholder="至少 8 位，包含字母与数字" required />
             <div v-if="password" class="meter">
               <i :style="{ width: `${strength * 25}%` }" /><span class="faint">{{ strengthLabel }}</span>
             </div>
           </div>
           <div class="field">
-            <label for="c">确认密码</label>
+            <label for="c">{{ t('auth.password') }}*</label>
             <input id="c" v-model="confirm" type="password" class="input" autocomplete="new-password" required />
           </div>
           <div v-if="config.captcha_required" class="field">
-            <label>人机验证</label>
+            <label>{{ t('auth.captcha') }}</label>
             <CaptchaField ref="captchaRef" :kind="config.captcha_kind" @update:ticket="captchaTicket = $event" />
           </div>
           <label class="agree">
@@ -297,7 +299,7 @@ function friendlyError(e: unknown): string {
             {{ auth.loading ? '创建中…' : '注册' }}
           </button>
         </form>
-        <p class="muted auth__alt">已有账号？<router-link to="/login" class="link">去登录</router-link></p>
+        <p class="muted auth__alt">{{ t('auth.haveAccount') }} <router-link to="/login" class="link">{{ t('nav.login') }}</router-link></p>
       </div>
     </section>
   </div>

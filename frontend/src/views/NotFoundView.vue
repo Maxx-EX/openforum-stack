@@ -2,16 +2,18 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useI18n } from '@/i18n'
 
 const router = useRouter()
 const auth = useAuthStore()
+const { t } = useI18n()
 const q = ref('')
 
 const quick = [
-  { to: '/', label: '首页', hint: '最新讨论' },
-  { to: '/channels', label: '频道', hint: '按兴趣订阅' },
-  { to: '/videos', label: '视频', hint: '看片' },
-  { to: '/market', label: '市场', hint: '创作者交易' },
+  { to: '/', label: 'nav.home', hint: 'home.latest' },
+  { to: '/channels', label: 'nav.channels' },
+  { to: '/videos', label: 'nav.videos' },
+  { to: '/market', label: 'nav.market' },
 ]
 
 function search() {
@@ -30,29 +32,29 @@ function search() {
     </div>
 
     <section class="nf__panel">
-      <p class="nf__eyebrow">404 · 页面不存在</p>
+      <p class="nf__eyebrow">{{ t('notfound.eyebrow') }}</p>
       <div class="nf__code" aria-hidden="true">404</div>
-      <h1>这条链接断在了半路</h1>
+      <h1>{{ t('notfound.title') }}</h1>
       <p class="nf__lead">
-        页面可能被删了、改名了，或者你手抖少打了一个字符。
-        <span class="nf__slogan">开放 · 协作 · 共享</span>——先回首页，慢慢找。
+        {{ t('notfound.lead') }}
+        <span class="nf__slogan">开放 · 协作 · 共享</span>
       </p>
 
       <form class="nf__search" @submit.prevent="search">
-        <input v-model="q" class="input" type="search" placeholder="搜帖子、频道、用户…" aria-label="站内搜索" />
-        <button class="btn btn--primary" type="submit">搜索</button>
+        <input v-model="q" class="input" type="search" :placeholder="t('notfound.search')" aria-label="Search" />
+        <button class="btn btn--primary" type="submit">{{ t('common.search') }}</button>
       </form>
 
       <div class="nf__actions">
-        <button class="btn" type="button" @click="router.back()">返回上一页</button>
-        <router-link to="/" class="btn btn--ghost">回到首页</router-link>
-        <router-link v-if="!auth.isAuthed" to="/login" class="btn btn--ghost">去登录</router-link>
+        <button class="btn" type="button" @click="router.back()">{{ t('common.back') }}</button>
+        <router-link to="/" class="btn btn--ghost">{{ t('common.home') }}</router-link>
+        <router-link v-if="!auth.isAuthed" to="/login" class="btn btn--ghost">{{ t('common.goLogin') }}</router-link>
       </div>
 
-      <nav class="nf__quick" aria-label="常用入口">
+      <nav class="nf__quick" :aria-label="t('notfound.quick')">
         <router-link v-for="l in quick" :key="l.to" :to="l.to" class="nf__chip">
-          <strong>{{ l.label }}</strong>
-          <small>{{ l.hint }}</small>
+          <strong>{{ t(l.label) }}</strong>
+          <small v-if="l.hint">{{ t(l.hint) }}</small>
         </router-link>
       </nav>
 

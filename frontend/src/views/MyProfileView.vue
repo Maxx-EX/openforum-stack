@@ -9,12 +9,14 @@ import { errorMessage } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { compactNumber } from '@/utils/time'
+import { useI18n } from '@/i18n'
 
 /**
  * 「我的」页。个人主页是给别人看的，这一页是给自己用的：
  * 一眼看到数据、我的帖子、我的频道与常用入口，不用先点进主页再翻。
  */
 const auth = useAuthStore()
+const { t } = useI18n()
 const ui = useUiStore()
 const router = useRouter()
 
@@ -99,11 +101,11 @@ onMounted(load)
     </section>
 
     <div class="seg" style="margin: 16px 0">
-      <button :class="{ on: tab === 'posts' }" @click="tab = 'posts'">我的帖子</button>
-      <button :class="{ on: tab === 'channels' }" @click="tab = 'channels'">我的频道</button>
+      <button :class="{ on: tab === 'posts' }" @click="tab = 'posts'">{{ t('me.posts') }}</button>
+      <button :class="{ on: tab === 'channels' }" @click="tab = 'channels'">{{ t('me.channels') }}</button>
     </div>
 
-    <div v-if="loading" class="card card--pad faint">加载中…</div>
+    <div v-if="loading" class="card card--pad faint">{{ t('common.loading') }}</div>
     <template v-else>
       <template v-if="tab === 'posts'">
         <div v-if="posts.length" class="col" style="gap: 12px">

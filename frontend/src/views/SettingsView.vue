@@ -8,9 +8,11 @@ import { useAuthStore } from '@/stores/auth'
 import { useNotificationStore } from '@/stores/notifications'
 import { useUiStore } from '@/stores/ui'
 import { formatDate } from '@/utils/time'
+import { useI18n } from '@/i18n'
 
 const auth = useAuthStore()
 const ui = useUiStore()
+const { t, locale, setLocale } = useI18n()
 const notifications = useNotificationStore()
 const router = useRouter()
 
@@ -336,9 +338,13 @@ onMounted(async () => {
             </button>
           </div>
           <div class="divider" />
-          <p class="faint" style="font-size: 12.5px">
-            服务器版本：{{ (systemApi as any) ? '' : '' }}
-          </p>
+          <h3 style="font-size: 15px; margin: 4px 0 2px">{{ t('settings.language') }}</h3>
+          <p class="faint" style="font-size: 13px; margin: 0 0 10px">{{ t('settings.languageHint') }}</p>
+          <div class="row" style="gap: 10px">
+            <button class="btn btn--sm" :class="{ 'btn--primary': locale === 'zh' }" @click="setLocale('zh')">中文</button>
+            <button class="btn btn--sm" :class="{ 'btn--primary': locale === 'en' }" @click="setLocale('en')">English</button>
+          </div>
+          <p v-if="systemApi" class="faint" style="font-size: 12px; margin-top: 14px">OpenForum · AGPL-3.0 · 开放 · 协作 · 共享</p>
         </template>
       </section>
     </div>

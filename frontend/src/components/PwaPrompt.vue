@@ -4,6 +4,7 @@ import { pushApi } from '@/api'
 import { subscribeWebPush } from '@/pwa'
 import { errorMessage, tokenStore } from '@/api/http'
 import { useUiStore } from '@/stores/ui'
+import { useI18n } from '@/i18n'
 
 const ui = useUiStore()
 const deferred = ref<any>(null)
@@ -48,14 +49,15 @@ async function enablePush() {
 
 onMounted(() => window.addEventListener('beforeinstallprompt', onBeforeInstall))
 onUnmounted(() => window.removeEventListener('beforeinstallprompt', onBeforeInstall))
+const { t } = useI18n()
 </script>
 
 <template>
   <div v-if="visible" class="pwa glass">
-    <span>把 OpenForum 添加到主屏幕，获得更接近原生应用的体验。</span>
+    <span>{{ t('pwa.install') }}</span>
     <div class="row">
-      <button class="btn btn--sm btn--ghost" @click="dismiss">以后再说</button>
-      <button class="btn btn--sm btn--primary" @click="install">添加</button>
+      <button class="btn btn--sm btn--ghost" @click="dismiss">{{ t('pwa.later') }}</button>
+      <button class="btn btn--sm btn--primary" @click="install">{{ t('pwa.add') }}</button>
     </div>
   </div>
   <button v-if="canPromptPush" class="push" @click="enablePush">

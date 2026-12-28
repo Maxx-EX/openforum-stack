@@ -7,9 +7,11 @@ import UserAvatar from '@/components/UserAvatar.vue'
 import { contentApi, userApi, systemApi, tagApi, type Category, type Post, type PublicUser } from '@/api'
 import { errorMessage } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
+import { useI18n } from '@/i18n'
 import { useUiStore } from '@/stores/ui'
 
 const auth = useAuthStore()
+const { t } = useI18n()
 const ui = useUiStore()
 
 const posts = ref<Post[]>([])
@@ -91,7 +93,7 @@ onMounted(async () => {
         <span class="pill pill--accent">开源 · 自托管 · 可插拔</span>
         <h1 class="hero__title">{{ siteName }}</h1>
         <p class="hero__slogan">{{ siteTagline }}</p>
-        <p class="muted hero__sub">Open · Collaborate · Share。发帖、评论、频道、视频、私信，一套 API 全部覆盖。</p>
+        <p class="muted hero__sub">Open · Collaborate · Share — {{ t('home.heroSub') }}</p>
         <div class="row wrap">
           <router-link v-if="!auth.isAuthed" to="/register" class="btn btn--primary">创建账号</router-link>
           <router-link v-else to="/compose" class="btn btn--primary">写第一篇帖子</router-link>
@@ -109,7 +111,7 @@ onMounted(async () => {
       <div class="home__main">
         <div class="toolbar card">
           <div class="cats">
-            <button :class="{ on: activeCategory === 0 }" @click="pickCategory(0)">全部</button>
+            <button :class="{ on: activeCategory === 0 }" @click="pickCategory(0)">{{ t('common.all') }}</button>
             <button
               v-for="c in categories"
               :key="c.id"
@@ -120,15 +122,15 @@ onMounted(async () => {
             </button>
           </div>
           <div class="seg">
-            <button :class="{ on: sort === 'hot' }" @click="pickSort('hot')">热门</button>
-            <button :class="{ on: sort === 'new' }" @click="pickSort('new')">最新</button>
+            <button :class="{ on: sort === 'hot' }" @click="pickSort('hot')">{{ t('home.hot') }}</button>
+            <button :class="{ on: sort === 'new' }" @click="pickSort('new')">{{ t('home.latest') }}</button>
             <button :class="{ on: sort === 'top' }" @click="pickSort('top')">最佳</button>
           </div>
         </div>
 
         <SkeletonList v-if="loading" :count="3" />
         <template v-else>
-          <EmptyState v-if="!posts.length" title="这个分类还没有帖子" hint="成为第一个发帖的人">
+          <EmptyState v-if="!posts.length" :title="t('home.emptyFeed')" :hint="t('home.community')">
             <router-link to="/compose" class="btn btn--primary" style="margin-top: 10px">去发帖</router-link>
           </EmptyState>
           <div v-else class="feed">
@@ -136,7 +138,7 @@ onMounted(async () => {
           </div>
           <div v-if="hasMore" class="more">
             <button class="btn" :disabled="loadingMore" @click="loadMore">
-              {{ loadingMore ? '加载中…' : '加载更多' }}
+              {{ loadingMore ? t('common.loading') : t('common.more') }}
             </button>
           </div>
         </template>
@@ -144,7 +146,7 @@ onMounted(async () => {
 
       <aside class="home__aside">
         <section class="card card--pad">
-          <h3>热门标签</h3>
+          <h3>{{ t('home.trendingTags') }}</h3>
           <div v-if="tags.length" class="tags">
             <router-link v-for="t in tags.slice(0, 12)" :key="t.id" :to="`/tag/${encodeURIComponent(t.name)}`" class="tag">
               <span># {{ t.name }}</span>
@@ -155,7 +157,7 @@ onMounted(async () => {
         </section>
 
         <section v-if="followedTags.length" class="card card--pad">
-          <h3>我关注的标签</h3>
+          <h3>{{ t('home.followedTags') }}</h3>
           <div class="tags">
             <router-link v-for="t in followedTags.slice(0, 12)" :key="t.tag" :to="`/tag/${encodeURIComponent(t.tag)}`" class="tag">
               <span># {{ t.tag }}</span>

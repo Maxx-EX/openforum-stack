@@ -137,7 +137,10 @@ func (s *Service) SendCode(ctx context.Context, channel, target, purpose, ip str
 var ErrNotConfigured = fmt.Errorf("provider not configured")
 
 func (s *Service) codeEmail(purpose, code string) (subject, html, text string) {
-	title := map[string]string{
+	// Bilingual on purpose: a self-hosted instance may serve readers on either
+	// side of the language switch, and we do not know the recipient's preference
+	// at sign-up time. English first, Chinese second, separated by a rule.
+	enTitle := map[string]string{
 		PurposeRegister:  "Verify your email",
 		PurposeLogin:     "Your login code",
 		PurposeReset:     "Reset your password",
@@ -145,14 +148,33 @@ func (s *Service) codeEmail(purpose, code string) (subject, html, text string) {
 		PurposeBindPhone: "Confirm your phone",
 		PurposeSensitive: "Confirm a sensitive action",
 	}[purpose]
-	subject = fmt.Sprintf("%s - %s", s.Cfg.App.Name, title)
-	text = fmt.Sprintf("%s\n\nYour verification code is %s.\nIt expires in 5 minutes. If you did not request it, ignore this email.", title, code)
+	zhTitle := map[string]string{
+		PurposeRegister:  "验证你的邮箱",
+		PurposeLogin:     "登录验证码",
+		PurposeReset:     "重置密码",
+		PurposeBindEmail: "确认邮箱",
+		PurposeBindPhone: "确认手机号",
+		PurposeSensitive: "确认敏感操作",
+	}[purpose]
+	if enTitle == "" {
+		enTitle = "Verification code"
+	}
+	if zhTitle == "" {
+		zhTitle = "验证码"
+	}
+	subject = fmt.Sprintf("%s / %s - %s", enTitle, zhTitle, s.Cfg.App.Name)
+	text = fmt.Sprintf("%s\n\nYour verification code is %s. It expires in 5 minutes.\nIf you did not request it, ignore this email.\n\n%s\n\n验证码：%s，5 分钟内有效。如非本人操作，请忽略本邮件。",
+		enTitle, code, zhTitle, code)
 	html = fmt.Sprintf(`<div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;margin:0 auto;padding:24px">
 <h2 style="margin:0 0 12px">%s</h2>
 <p style="color:#444;line-height:1.6">Use the code below to continue. It expires in 5 minutes.</p>
 <div style="font-size:32px;letter-spacing:8px;font-weight:700;background:#f4f5f7;border-radius:12px;padding:18px;text-align:center">%s</div>
 <p style="color:#888;font-size:13px;margin-top:18px">If you did not request this code, you can safely ignore this email.</p>
-</div>`, title, code)
+<hr style="border:0;border-top:1px solid #e5e7eb;margin:22px 0">
+<h2 style="margin:0 0 12px">%s</h2>
+<p style="color:#444;line-height:1.6">请在下方输入验证码继续，5 分钟内有效。</p>
+<p style="color:#888;font-size:13px;margin-top:12px">如非本人操作，请忽略本邮件。</p>
+</div>`, enTitle, code, zhTitle)
 	return
 }
 

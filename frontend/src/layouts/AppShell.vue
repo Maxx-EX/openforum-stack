@@ -11,6 +11,7 @@ import { useNotificationStore } from '@/stores/notifications'
 import { useUiStore } from '@/stores/ui'
 import { socket } from '@/utils/socket'
 import { systemApi } from '@/api'
+import { useI18n } from '@/i18n'
 
 const route = useRoute()
 const router = useRouter()
@@ -18,20 +19,21 @@ const auth = useAuthStore()
 const ui = useUiStore()
 const notifications = useNotificationStore()
 const modules = useModuleFlags()
+const { t, toggleLocale, locale } = useI18n()
 
 const nav = computed(() =>
   [
-    { to: '/', label: '首页', icon: HomeFilled },
-    { to: '/channels', label: '频道', icon: Postcard, module: 'channels' },
-    { to: '/messages', label: '私信', icon: ChatDotRound, auth: true, module: 'groups' },
-    { to: '/groups', label: '群聊', icon: User, auth: true, module: 'groups' },
-    { to: '/me', label: '我的', icon: User, auth: true },
-    { to: '/videos', label: '视频', icon: VideoCamera, module: 'video' },
-    { to: '/notifications', label: '通知', icon: Bell, auth: true, badge: notifications.unread },
-    { to: '/market', label: '市场', icon: ShoppingBag, module: 'marketplace' },
-    { to: '/verify', label: '认证', icon: Stamp, module: 'certification' },
-    { to: '/points', label: '积分', icon: Trophy, auth: true, module: 'points' },
-    { to: '/moderation', label: '审核台', icon: DataLine, auth: true, staff: true },
+    { to: '/', label: 'nav.home', icon: HomeFilled },
+    { to: '/channels', label: 'nav.channels', icon: Postcard, module: 'channels' },
+    { to: '/messages', label: 'nav.messages', icon: ChatDotRound, auth: true, module: 'groups' },
+    { to: '/groups', label: 'nav.groups', icon: User, auth: true, module: 'groups' },
+    { to: '/me', label: 'nav.me', icon: User, auth: true },
+    { to: '/videos', label: 'nav.videos', icon: VideoCamera, module: 'video' },
+    { to: '/notifications', label: 'nav.notifications', icon: Bell, auth: true, badge: notifications.unread },
+    { to: '/market', label: 'nav.market', icon: ShoppingBag, module: 'marketplace' },
+    { to: '/verify', label: 'nav.verify', icon: Stamp, module: 'certification' },
+    { to: '/points', label: 'nav.points', icon: Trophy, auth: true, module: 'points' },
+    { to: '/moderation', label: 'nav.moderation', icon: DataLine, auth: true, staff: true },
   ].filter(
     (item) =>
       (!item.auth || auth.isAuthed) &&
@@ -42,11 +44,11 @@ const nav = computed(() =>
 
 const mobileNav = computed(() =>
   [
-    { to: '/', label: '首页', icon: HomeFilled },
-    { to: '/channels', label: '频道', icon: Compass },
-    { to: '/compose', label: '发布', icon: Plus, auth: true },
-    { to: '/messages', label: '私信', icon: ChatDotRound, auth: true, badge: notifications.unread },
-    { to: auth.isAuthed ? '/me' : '/login', label: '我的', icon: User },
+    { to: '/', label: 'nav.home', icon: HomeFilled },
+    { to: '/channels', label: 'nav.channels', icon: Compass },
+    { to: '/compose', label: 'nav.compose', icon: Plus, auth: true },
+    { to: '/messages', label: 'nav.messages', icon: ChatDotRound, auth: true, badge: notifications.unread },
+    { to: auth.isAuthed ? '/me' : '/login', label: 'nav.me', icon: User },
   ],
 )
 
@@ -103,17 +105,20 @@ function onSearch(e: Event) {
 
         <form class="search" @submit.prevent="onSearch">
           <el-icon><Search /></el-icon>
-          <input class="search__input" placeholder="搜索帖子、用户、频道…" enterkeyhint="search" />
+          <input class="search__input" :placeholder="t('search.placeholder')" enterkeyhint="search" />
         </form>
 
         <div class="actions">
-          <button class="icon-btn" :title="ui.theme === 'dark' ? '浅色模式' : '深色模式'" @click="ui.toggleTheme()">
+          <button class="icon-btn" :title="ui.theme === 'dark' ? t('theme.toLight') : t('theme.toDark')" @click="ui.toggleTheme()">
             <el-icon><Moon v-if="ui.theme === 'dark'" /><Sunny v-else /></el-icon>
           </button>
-          <router-link v-if="auth.isStaff" to="/admin" class="icon-btn" title="管理后台">
+          <button class="icon-btn lang-btn" :title="t('lang.label')" @click="toggleLocale()">
+            {{ locale === 'zh' ? 'EN' : '中' }}
+          </button>
+          <router-link v-if="auth.isStaff" to="/admin" class="icon-btn" :title="t('nav.admin')">
             <el-icon><DataLine /></el-icon>
           </router-link>
-          <router-link v-if="auth.isAuthed" to="/settings" class="icon-btn" title="设置">
+          <router-link v-if="auth.isAuthed" to="/settings" class="icon-btn" :title="t('nav.settings')">
             <el-icon><Setting /></el-icon>
           </router-link>
           <template v-if="auth.isAuthed">
@@ -143,7 +148,7 @@ function onSearch(e: Event) {
             :class="{ 'is-active': route.path === item.to }"
           >
             <el-icon><component :is="item.icon" /></el-icon>
-            <span>{{ item.label }}</span>
+            <span>{{ t(item.label) }}</span>
             <span v-if="item.badge" class="nav__badge">{{ item.badge > 99 ? '99+' : item.badge }}</span>
           </router-link>
         </nav>
@@ -174,10 +179,10 @@ function onSearch(e: Event) {
         :key="item.label"
         :to="item.to"
         class="tabbar__item"
-        :class="{ 'is-active': route.path === item.to, 'is-fab': item.label === '发布' }"
+        :class="{ 'is-active': route.path === item.to, 'is-fab': item.label === 'nav.compose' }"
       >
         <el-icon><component :is="item.icon" /></el-icon>
-        <span v-if="item.label !== '发布'">{{ item.label }}</span>
+        <span v-if="item.label !== 'nav.compose'">{{ t(item.label) }}</span>
         <i v-if="item.badge" class="tabbar__dot" />
       </router-link>
     </nav>
@@ -215,6 +220,7 @@ function onSearch(e: Event) {
 }
 .search__input { flex: 1; background: transparent; border: 0; outline: none; color: var(--text); font: inherit; font-size: 14px; }
 .actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.lang-btn { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
 .icon-btn {
   width: 38px; height: 38px; display: grid; place-items: center;
   border-radius: 999px; border: 1px solid transparent; background: transparent;
