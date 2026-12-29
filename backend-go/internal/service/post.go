@@ -231,7 +231,7 @@ func (s *Service) notifyFollowers(ctx context.Context, authorID uint64, p *model
 		for _, uid := range followers {
 			s.Notify(bg, NotifyInput{
 				UserID: uid, Type: "system", ActorID: authorID, TargetType: "post", TargetID: p.ID,
-				Title: "New post from someone you follow", Body: p.Title, URL: "/post/" + p.PublicID,
+				Title: "New post from someone you follow", Body: p.Title, URL: "/p/" + p.PublicID,
 			})
 		}
 	}()
@@ -367,7 +367,7 @@ func (s *Service) TogglePostLike(ctx context.Context, userID, postID uint64) (bo
 	if liked {
 		s.Notify(ctx, NotifyInput{UserID: p.AuthorID, Type: "like", ActorID: userID,
 			TargetType: "post", TargetID: postID, Title: "Someone liked your post", Body: p.Title,
-			URL: "/post/" + p.PublicID})
+			URL: "/p/" + p.PublicID})
 		s.AwardPoints(ctx, p.AuthorID, 1, "post.liked", "post", postID, "")
 	}
 	return liked, count, nil
@@ -423,10 +423,23 @@ func (s *Service) PostDetail(ctx context.Context, viewerID, postID uint64, publi
 		return nil, ErrForbidden
 	}
 	// View counter is best effort and excluded from the author's own views.
+	// Signed-in readers are counted at most once per 10 minutes per post, so a
+	// refresh loop cannot hammer the posts row with UPDATEs.
 	if viewerID != p.AuthorID {
-		s.DB.Model(&model.Post{}).Where("id = ?", p.ID).
-			UpdateColumn("view_count", gorm.Expr("view_count + 1"))
-		p.ViewCount++
+		countIt := true
+		if viewerID != 0 {
+			key := fmt.Sprintf("post:view:%d:%d", p.ID, viewerID)
+			if _, seen := s.Cache.Get(ctx, key); seen {
+				countIt = false
+			} else {
+				_ = s.Cache.Set(ctx, key, "1", 10*time.Minute)
+			}
+		}
+		if countIt {
+			s.DB.Model(&model.Post{}).Where("id = ?", p.ID).
+				UpdateColumn("view_count", gorm.Expr("view_count + 1"))
+			p.ViewCount++
+		}
 	}
 	view, err := s.decoratePosts(ctx, viewerID, []model.Post{p})
 	if err != nil {
@@ -692,4 +705,56 @@ func sortByScore(items []model.Post) {
 		sj := hotScore(items[j].LikeCount, items[j].CommentCount, items[j].ViewCount, items[j].FavCount, items[j].PublishedAt)
 		return si > sj
 	})
+}
+
+// RelatedPosts suggests reading next to a post: same category first, then posts
+// sharing a tag, deduplicated and excluding the post itself.
+func (s *Service) RelatedPosts(ctx context.Context, viewerID, postID uint64, limit int) ([]PostView, error) {
+	var post model.Post
+	if err := s.DB.WithContext(ctx).Take(&post, postID).Error; err != nil {
+		return nil, ErrNotFound
+	}
+	if post.Status != model.PostPublished {
+		return []PostView{}, nil
+	}
+	if limit <= 0 || limit > 12 {
+		limit = 4
+	}
+	seen := map[uint64]bool{post.ID: true}
+	var picked []model.Post
+
+	collect := func(db *gorm.DB) {
+		var rows []model.Post
+		if err := db.Limit(limit * 2).Find(&rows).Error; err != nil {
+			return
+		}
+		for _, r := range rows {
+			if seen[r.ID] || len(picked) >= limit {
+				continue
+			}
+			seen[r.ID] = true
+			picked = append(picked, r)
+		}
+	}
+	base := func() *gorm.DB {
+		return s.DB.WithContext(ctx).Model(&model.Post{}).
+			Where("status = ? AND visibility = ?", model.PostPublished, "public").
+			Order("hot_score DESC, id DESC")
+	}
+	if post.CategoryID != 0 {
+		collect(base().Where("category_id = ? AND id <> ?", post.CategoryID, post.ID))
+	}
+	var tags []string
+	if json.Unmarshal([]byte(post.Tags), &tags) == nil {
+		for _, t := range tags {
+			if len(picked) >= limit {
+				break
+			}
+			collect(base().Where("tags LIKE ? AND id <> ?", "%"+t+"%", post.ID))
+		}
+	}
+	if len(picked) == 0 && post.CategoryID == 0 {
+		collect(base().Where("id <> ?", post.ID))
+	}
+	return s.decoratePostList(ctx, viewerID, picked)
 }

@@ -120,11 +120,11 @@ func (s *Service) CreateComment(ctx context.Context, authorID, postID, parentID 
 		})
 		s.Notify(ctx, NotifyInput{UserID: post.AuthorID, Type: "comment", ActorID: authorID,
 			TargetType: "post", TargetID: postID, Title: "New comment on your post",
-			Body: truncate(c.Content, 120), URL: "/post/" + post.PublicID})
+			Body: truncate(c.Content, 120), URL: "/p/" + post.PublicID})
 		if c.ReplyToUID != 0 && c.ReplyToUID != post.AuthorID {
 			s.Notify(ctx, NotifyInput{UserID: c.ReplyToUID, Type: "reply", ActorID: authorID,
 				TargetType: "comment", TargetID: c.ID, Title: "Someone replied to you",
-				Body: truncate(c.Content, 120), URL: "/post/" + post.PublicID})
+				Body: truncate(c.Content, 120), URL: "/p/" + post.PublicID})
 		}
 		s.mentionNotify(ctx, authorID, c.Content, "comment", c.ID, post.PublicID)
 	}
@@ -142,7 +142,7 @@ func (s *Service) mentionNotify(ctx context.Context, actorID uint64, text, targe
 	for _, u := range users {
 		s.Notify(ctx, NotifyInput{UserID: u.ID, Type: "mention", ActorID: actorID,
 			TargetType: targetType, TargetID: targetID, Title: "You were mentioned",
-			Body: truncate(text, 120), URL: "/post/" + postPublicID})
+			Body: truncate(text, 120), URL: "/p/" + postPublicID})
 	}
 }
 

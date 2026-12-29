@@ -277,6 +277,7 @@ func (h *Handler) PinComment(c *gin.Context) {
 
 // ListCategories handles GET /categories.
 func (h *Handler) ListCategories(c *gin.Context) {
+	c.Header("Cache-Control", "public, max-age=60")
 	rows, err := h.Svc.Categories(c.Request.Context())
 	if err != nil {
 		h.err(c, err)
@@ -502,4 +503,40 @@ func (h *Handler) SetPreferences(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, prefs)
+}
+
+// MyFavorites handles GET /me/favorites.
+func (h *Handler) MyFavorites(c *gin.Context) {
+	page, size := paging(c)
+	items, meta, err := h.Svc.ListFavorites(c.Request.Context(), me(c).UserID, page, size)
+	if err != nil {
+		h.err(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"items": items, "page": meta})
+}
+
+// MyDrafts handles GET /me/drafts.
+func (h *Handler) MyDrafts(c *gin.Context) {
+	page, size := paging(c)
+	items, meta, err := h.Svc.ListDrafts(c.Request.Context(), me(c).UserID, page, size)
+	if err != nil {
+		h.err(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"items": items, "page": meta})
+}
+
+// RelatedPosts handles GET /posts/:id/related.
+func (h *Handler) RelatedPosts(c *gin.Context) {
+	idv, ok := id(c, "id")
+	if !ok {
+		return
+	}
+	items, err := h.Svc.RelatedPosts(c.Request.Context(), me(c).UserID, idv, 4)
+	if err != nil {
+		h.err(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"items": items})
 }

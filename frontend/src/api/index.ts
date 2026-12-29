@@ -116,6 +116,8 @@ export interface NotificationItem {
   read_at?: string | null
   created_at: string
   actor_name?: string
+  actor_id?: number
+  url?: string
 }
 
 export interface Conversation {
@@ -297,6 +299,9 @@ export const contentApi = {
   deletePost: (id: number, reason = '') => api.del(`/posts/${id}`, { reason }),
   likePost: (id: number) => api.post<{ liked: boolean; like_count: number }>(`/posts/${id}/like`),
   favoritePost: (id: number) => api.post<{ favorited: boolean }>(`/posts/${id}/favorite`),
+  related: (id: number) => api.get<{ items: Post[] }>(`/posts/${id}/related`),
+  favorites: (params: Record<string, unknown> = {}) => api.get<Paged<Post>>('/me/favorites', params),
+  drafts: (params: Record<string, unknown> = {}) => api.get<Paged<Post>>('/me/drafts', params),
   comments: (id: number, params: Record<string, unknown>) => api.get<Paged<Comment>>(`/posts/${id}/comments`, params),
   comment: (id: number, content: string, parent_id = 0) => api.post<Comment>(`/posts/${id}/comments`, { content, parent_id }),
   deleteComment: (id: number) => api.del(`/comments/${id}`),

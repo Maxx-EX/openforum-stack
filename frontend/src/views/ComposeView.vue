@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import RichTextEditor from '@/components/RichTextEditor.vue'
 import { contentApi, type Category } from '@/api'
@@ -21,6 +21,9 @@ const saving = ref(false)
 const categories = ref<Category[]>([])
 const editId = computed(() => Number(route.query.edit || 0))
 const uploading = ref(false)
+const dirty = ref(false)
+const AUTO_KEY = 'of:compose:auto'
+let autoTimer: number | undefined
 
 const plainText = computed(() =>
   html.value
@@ -61,6 +64,57 @@ async function uploadCover(e: Event) {
   }
 }
 
+function autosave() {
+  if (!dirty.value || editId.value) return
+  autoTimer = window.setTimeout(() => {
+    try {
+      localStorage.setItem(AUTO_KEY, JSON.stringify({
+        title: title.value, summary: summary.value, html: html.value,
+        categoryId: categoryId.value, tags: tags.value, coverUrl: coverUrl.value,
+        at: Date.now(),
+      }))
+    } catch {
+      /* quota or private mode: autosave is best-effort */
+    }
+  }, 900)
+}
+
+function restoreAutosave() {
+  try {
+    const raw = localStorage.getItem(AUTO_KEY)
+    if (!raw) return
+    const v = JSON.parse(raw)
+    if (!v || (!v.title && !v.html)) return
+    title.value = v.title || ''
+    summary.value = v.summary || ''
+    html.value = v.html || ''
+    categoryId.value = v.categoryId || categoryId.value
+    tags.value = v.tags || []
+    coverUrl.value = v.coverUrl || ''
+    ui.toast('已恢复上次未提交的内容', 'success')
+  } catch {
+    /* ignore corrupt payloads */
+  }
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    e.preventDefault()
+    if (canSubmit.value && !saving.value) submit('published')
+  }
+}
+
+function onBeforeUnload(e: BeforeUnloadEvent) {
+  if (!dirty.value || !canSubmit.value) return
+  e.preventDefault()
+  e.returnValue = ''
+}
+
+watch([title, summary, html, tags, coverUrl], () => {
+  dirty.value = true
+  autosave()
+}, { deep: true })
+
 async function submit(status: 'published' | 'draft') {
   if (!canSubmit.value) return
   saving.value = true
@@ -77,12 +131,14 @@ async function submit(status: 'published' | 'draft') {
     }
     if (editId.value) {
       await contentApi.updatePost(editId.value, payload)
-      ui.toast('已保存', 'success')
+      ui.toast(status === 'draft' ? '草稿已保存' : '已保存并发布', 'success')
     } else {
       await contentApi.createPost(payload)
       ui.toast(status === 'draft' ? '已存为草稿' : '发布成功', 'success')
     }
-    router.push('/')
+    dirty.value = false
+    try { localStorage.removeItem(AUTO_KEY) } catch { /* ignore */ }
+    router.push(status === 'draft' ? '/drafts' : '/')
   } catch (e) {
     ui.toast(errorMessage(e), 'error')
   } finally {
@@ -91,6 +147,9 @@ async function submit(status: 'published' | 'draft') {
 }
 
 onMounted(async () => {
+  window.addEventListener('keydown', onKeydown)
+  window.addEventListener('beforeunload', onBeforeUnload)
+  if (!editId.value) restoreAutosave()
   try {
     categories.value = await contentApi.categories()
     if (categories.value.length && !categoryId.value) categoryId.value = categories.value[0].id
@@ -110,6 +169,12 @@ onMounted(async () => {
       ui.toast(errorMessage(e), 'error')
     }
   }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('beforeunload', onBeforeUnload)
+  if (autoTimer) window.clearTimeout(autoTimer)
 })
 </script>
 

@@ -22,6 +22,7 @@ const notFound = ref(false)
 const followBusy = ref(false)
 const buying = ref(false)
 const following = ref(false)
+const related = ref<Post[]>([])
 
 const authorName = computed(() => post.value?.author_name || `用户 #${post.value?.author_id}`)
 const authorHref = computed(() => `/u/${post.value?.author_name || post.value?.author_id}`)
@@ -61,6 +62,7 @@ async function load() {
   try {
     const res = await contentApi.post(route.params.id as string)
     post.value = res
+    contentApi.related(res.id).then((r) => (related.value = r.items || [])).catch(() => undefined)
     if (auth.isAuthed && res.author_id && res.author_id !== auth.user?.id) {
       try {
         const prof = await userApi.profile(res.author_id)
@@ -190,6 +192,17 @@ onMounted(load)
       </article>
 
       <CommentThread :post-id="post.id" :locked="post.allow_comment === false" />
+
+      <section v-if="related.length" class="related">
+        <h2 class="related__title">接着读</h2>
+        <div class="related__grid">
+          <router-link v-for="r in related" :key="r.id" :to="`/p/${r.public_id || r.id}`" class="card card--pad related__card">
+            <strong>{{ r.title }}</strong>
+            <p class="faint related__sum">{{ (r.summary || '').slice(0, 80) }}</p>
+            <span class="faint related__meta">{{ r.author_name || '' }} · {{ compactNumber(r.like_count || 0) }} 赞</span>
+          </router-link>
+        </div>
+      </section>
     </template>
   </div>
 </template>
@@ -209,6 +222,13 @@ onMounted(load)
 .paywall__hint { margin: 0; font-size: 13.5px; line-height: 1.7; }
 .paywall__row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
 .paywall__price { font-size: 24px; color: var(--accent); letter-spacing: -0.02em; }
+.related { margin-top: 26px; }
+.related__title { font-size: 15px; margin: 0 0 10px; color: var(--text-faint); letter-spacing: 0.06em; text-transform: uppercase; }
+.related__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.related__card { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: var(--text); transition: border-color 0.15s ease; }
+.related__card:hover { border-color: var(--line-strong); }
+.related__sum { margin: 0; font-size: 12.5px; }
+.related__meta { font-size: 11.5px; }
 .article__foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
 @media (max-width: 640px) {
   .article { padding: 18px 16px; }

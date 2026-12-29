@@ -122,7 +122,7 @@ func (s *Service) notifyEnabled(ctx context.Context, userID uint64, kind string)
 }
 
 // ListNotifications returns a page of notifications.
-func (s *Service) ListNotifications(ctx context.Context, userID uint64, onlyUnread bool, kind string, page, size int) ([]model.Notification, map[string]interface{}, error) {
+func (s *Service) ListNotifications(ctx context.Context, userID uint64, onlyUnread bool, kind string, page, size int) ([]NotificationView, map[string]interface{}, error) {
 	q := s.DB.WithContext(ctx).Model(&model.Notification{}).Where("user_id = ?", userID)
 	if onlyUnread {
 		q = q.Where("read_at IS NULL")
@@ -163,18 +163,31 @@ func (s *Service) ListNotifications(ctx context.Context, userID uint64, onlyUnre
 			}
 		}
 	}
-	type item struct {
-		model.Notification
-		ActorName string `json:"actor_name,omitempty"`
-	}
-	out := make([]item, 0, len(rows))
+	out := make([]NotificationView, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, item{Notification: r, ActorName: names[r.ActorID]})
+		v := NotificationView{Notification: r, ActorName: names[r.ActorID]}
+		if r.Payload != "" {
+			var p struct {
+				URL string `json:"url"`
+			}
+			if json.Unmarshal([]byte(r.Payload), &p) == nil {
+				v.URL = p.URL
+			}
+		}
+		out = append(out, v)
 	}
-	return rows, map[string]interface{}{
-		"decorated": out, "page": slicePage(page, size, total),
+	return out, map[string]interface{}{
+		"page": slicePage(page, size, total),
 		"unread": s.UnreadCount(ctx, userID),
 	}, nil
+}
+
+// NotificationView is a notification as the client sees it: the opaque payload
+// is reduced to the one field a click needs, the destination URL.
+type NotificationView struct {
+	model.Notification
+	ActorName string `json:"actor_name,omitempty"`
+	URL       string `json:"url,omitempty"`
 }
 
 // UnreadCount returns the badge count.

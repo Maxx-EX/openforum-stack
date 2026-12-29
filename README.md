@@ -29,6 +29,8 @@ Vue 3 + TypeScript     ──  SPA + PWA (manifest/SW) ──┘
 - **PWA**：可安装、离线壳、Web Push（浏览器推送，不是原生推送）。
 - **邮件**：验证码与通知邮件模板可在后台直接改（占位符、预览、单项恢复默认），保存即生效。
 - **多语言**：中文 / English 双语界面，顶栏一键切换并对本机记忆；验证码邮件双语一份，不猜收件人语言。详见 [docs/I18N.md](docs/I18N.md)。
+- **书架与草稿箱**：收藏夹按收藏时间排序，草稿箱一键续写/发布；帖子底部「接着读」自动推荐同分类同标签内容。
+- **订阅出口**：内置 `/rss.xml` 与 `/sitemap.xml`，社区内容可被阅读器和搜索引擎发现。
 - **管理后台救急密钥**：安装时生成一次性服务器密钥，忘密码 / 发信不通时当密码登录；后台可重新生成或清除，命令行 `openforum admin-key --rotate`。详见 [docs/ADMIN-RECOVERY.md](docs/ADMIN-RECOVERY.md)。
 - **第三方登录**：GitHub / Google / Gitee / 自定义 OAuth，后台填 Client ID / Secret 即时生效，登录页出现对应按钮。详见 [docs/OAUTH.md](docs/OAUTH.md)。
 

@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import type { NotificationItem } from '@/api'
 import EmptyState from '@/components/EmptyState.vue'
 import { useNotificationStore } from '@/stores/notifications'
 import { fromNow } from '@/utils/time'
 import { useUiStore } from '@/stores/ui'
 
 const store = useNotificationStore()
+const router = useRouter()
 const ui = useUiStore()
 const loading = ref(true)
 
@@ -40,6 +43,15 @@ async function readAll() {
 async function readOne(id: number) {
   await store.markRead([id])
 }
+
+// Open the thing the notification is about: its URL first, then a sensible
+// fallback derived from target type so older rows still navigate.
+async function open(n: NotificationItem) {
+  await readOne(n.id)
+  if (n.url) return router.push(n.url)
+  if (n.target_type === 'post' && n.target_id) return router.push(`/p/${n.target_id}`)
+  if (n.target_type === 'user' && n.actor_id) return router.push(`/u/${n.actor_id}`)
+}
 </script>
 
 <template>
@@ -52,7 +64,7 @@ async function readOne(id: number) {
     <div v-if="loading" class="card card--pad faint">加载中…</div>
     <EmptyState v-else-if="!store.items.length" title="暂时没有通知" hint="有人回复、点赞或关注你时会出现在这里" />
     <ul v-else class="card notif">
-      <li v-for="n in store.items" :key="n.id" class="notif__item" :class="{ unread: !n.read_at }" @click="readOne(n.id)">
+      <li v-for="n in store.items" :key="n.id" class="notif__item" :class="{ unread: !n.read_at }" @click="open(n)">
         <span class="notif__dot" />
         <div class="grow">
           <div class="row row--between" style="gap: 8px">

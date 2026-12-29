@@ -4301,3 +4301,58 @@ paths:
           application/json:
             schema:
               type: object
+  /me/favorites:
+    get:
+      tags:
+      - content
+      operationId: get_me_favorites
+      summary: GET /me/favorites
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+  /me/drafts:
+    get:
+      tags:
+      - content
+      operationId: get_me_drafts
+      summary: GET /me/drafts
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+  /posts/{id}/related:
+    get:
+      tags:
+      - content
+      operationId: get_posts_id_related
+      summary: GET /posts/{id}/related
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '404':
+          $ref: '#/components/responses/Error'

@@ -41,6 +41,8 @@ const entries = computed(() =>
   [
     { to: '/settings', label: '编辑资料与设置', icon: '⚙' },
     { to: '/compose', label: '写点东西', icon: '✎' },
+    { to: '/bookmarks', label: '我的收藏', icon: '☆' },
+    { to: '/drafts', label: '草稿箱', icon: '▤' },
     { to: '/points', label: '积分与任务', icon: '★' },
     { to: '/verify', label: '认证中心', icon: '✔' },
     { to: '/groups', label: '我的群聊', icon: '☰' },

@@ -105,6 +105,7 @@ func New(o Options) *gin.Engine {
 		content.GET("/posts", h.ListPosts)
 		content.GET("/posts/:id", h.PostDetail)
 		content.GET("/posts/:id/comments", h.ListComments)
+		content.GET("/posts/:id/related", h.RelatedPosts)
 		content.GET("/feed", h.Feed)
 		content.GET("/search", h.Search)
 		content.GET("/search/suggest", h.SearchSuggest)
@@ -129,6 +130,8 @@ func New(o Options) *gin.Engine {
 	{
 		user.GET("/me", h.Me)
 		user.GET("/me/preferences", h.MyPreferences)
+		user.GET("/me/favorites", h.MyFavorites)
+		user.GET("/me/drafts", h.MyDrafts)
 		user.GET("/me/tag-preferences", h.TagPreferences)
 		user.POST("/me/tag-preferences", h.SetTagPreference)
 		user.PUT("/me/preferences", h.SetPreferences)
@@ -290,6 +293,8 @@ func New(o Options) *gin.Engine {
 	// ---- PWA + SPA --------------------------------------------------------
 	r.GET("/manifest.webmanifest", h.Manifest)
 	r.GET("/robots.txt", h.Robots)
+	r.GET("/rss.xml", h.RSS)
+	r.GET("/sitemap.xml", h.Sitemap)
 	serveSPA(r, cfg.HTTP.StaticDir)
 
 	r.NoRoute(func(c *gin.Context) {
