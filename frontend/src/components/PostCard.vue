@@ -92,7 +92,7 @@ async function toggleFavorite() {
           <template v-else>{{ p.t }}</template>
         </template>
       </h2>
-      <p v-if="post.summary" class="post__summary">{{ post.summary }}</p>
+      <p v-if="post.summary || post.excerpt" class="post__summary">{{ post.summary || post.excerpt }}</p>
       <img v-if="post.cover_url" :src="post.cover_url" :alt="post.title" class="post__cover" loading="lazy" />
     </router-link>
 

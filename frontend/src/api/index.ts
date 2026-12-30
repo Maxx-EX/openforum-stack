@@ -33,6 +33,7 @@ export interface Post {
   channel_id?: number
   title: string
   summary: string
+  excerpt?: string
   content_html?: string
   cover_url?: string
   status: string

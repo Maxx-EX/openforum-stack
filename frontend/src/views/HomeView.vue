@@ -88,22 +88,24 @@ onMounted(async () => {
 
 <template>
   <div class="page home">
-    <section class="hero card">
-      <div class="hero__copy">
-        <span class="pill pill--accent">开源 · 自托管 · 可插拔</span>
-        <h1 class="hero__title">{{ siteName }}</h1>
-        <p class="hero__slogan">{{ siteTagline }}</p>
-        <p class="muted hero__sub">Open · Collaborate · Share — {{ t('home.heroSub') }}</p>
-        <div class="row wrap">
-          <router-link v-if="!auth.isAuthed" to="/register" class="btn btn--primary">{{ t('home.createAccount') }}</router-link>
-          <router-link v-else to="/compose" class="btn btn--primary">写第一篇帖子</router-link>
-          <router-link to="/channels" class="btn">{{ t('home.browseChannels') }}</router-link>
+    <section class="feedhead card">
+      <div class="feedhead__brand">
+        <img class="feedhead__mark" src="/icons/logo-mark.png" alt="" />
+        <div class="feedhead__copy">
+          <div class="row" style="gap: 8px; align-items: baseline">
+            <h1 class="feedhead__name">{{ siteName }}</h1>
+            <span class="feedhead__slogan">{{ siteTagline }}</span>
+          </div>
+          <p class="feedhead__sub">{{ t('home.heroSub') }}</p>
         </div>
       </div>
-      <div class="hero__art" aria-hidden="true">
-        <img class="hero__mark" src="/icons/logo-mark.png" alt="" />
-        <div class="orb orb--a" />
-        <div class="orb orb--b" />
+      <div class="feedhead__acts">
+        <router-link to="/channels" class="btn btn--ghost btn--sm">{{ t('home.browseChannels') }}</router-link>
+        <router-link v-if="auth.isAuthed" to="/compose" class="btn btn--primary btn--sm">发帖</router-link>
+        <template v-else>
+          <router-link to="/login" class="btn btn--ghost btn--sm">{{ t('nav.login') }}</router-link>
+          <router-link to="/register" class="btn btn--primary btn--sm">{{ t('home.createAccount') }}</router-link>
+        </template>
       </div>
     </section>
 
@@ -186,24 +188,31 @@ onMounted(async () => {
         </section>
       </aside>
     </div>
+
+    <router-link v-if="auth.isAuthed" to="/compose" class="fab" aria-label="发帖">＋</router-link>
   </div>
 </template>
 
 <style scoped>
 .home { padding-top: 18px; }
-.hero {
-  position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between;
-  gap: 24px; padding: 28px 30px; margin-bottom: 18px;
-  background: linear-gradient(120deg, rgba(110, 231, 183, 0.09), transparent 42%), var(--bg-elev);
+.feedhead {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 14px 18px; margin-bottom: 14px;
+  background: linear-gradient(100deg, rgba(110, 231, 183, 0.08), transparent 46%), var(--bg-elev);
 }
-.hero__title { font-size: 30px; margin: 12px 0 6px; letter-spacing: -0.02em; }
-.hero__slogan { margin: 2px 0 8px; font-size: 13.5px; letter-spacing: 0.14em; color: var(--accent); }
-.hero__sub { max-width: 480px; font-size: 14.5px; }
-.hero__art { position: relative; width: 200px; height: 130px; flex: none; display: grid; place-items: center; }
-.hero__mark { width: 122px; height: 122px; object-fit: contain; filter: drop-shadow(0 0 26px rgba(125, 211, 252, 0.28)); }
-.orb { position: absolute; border-radius: 50%; filter: blur(2px); }
-.orb--a { width: 120px; height: 120px; right: 20px; top: 10px; background: radial-gradient(circle at 30% 30%, rgba(110, 231, 183, 0.55), transparent 68%); }
-.orb--b { width: 110px; height: 110px; right: 80px; top: 40px; background: radial-gradient(circle at 60% 40%, rgba(125, 211, 252, 0.45), transparent 70%); }
+.feedhead__brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.feedhead__mark { width: 38px; height: 38px; object-fit: contain; flex: none; filter: drop-shadow(0 0 14px rgba(125, 211, 252, 0.22)); }
+.feedhead__copy { min-width: 0; }
+.feedhead__name { font-size: 21px; margin: 0; letter-spacing: -0.01em; }
+.feedhead__slogan { font-size: 12px; letter-spacing: 0.1em; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.feedhead__sub { margin: 3px 0 0; font-size: 13px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feedhead__acts { display: flex; align-items: center; gap: 8px; flex: none; }
+.fab {
+  display: none; position: fixed; right: 18px; bottom: calc(var(--tabbar-h, 62px) + 18px);
+  width: 52px; height: 52px; border-radius: 50%; place-items: center;
+  background: var(--accent); color: #05231a; font-size: 26px; line-height: 1;
+  box-shadow: 0 10px 30px rgba(110, 231, 183, 0.32); z-index: 30;
+}
 .home__grid { display: grid; grid-template-columns: minmax(0, 1fr) 292px; gap: 18px; align-items: start; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; margin-bottom: 14px; position: sticky; top: calc(var(--header-h) + 10px); z-index: 10; background: var(--glass); backdrop-filter: blur(14px); }
 .cats { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
@@ -231,8 +240,9 @@ onMounted(async () => {
   .home__aside > section { flex: 1 1 240px; }
 }
 @media (max-width: 620px) {
-  .hero { padding: 22px 18px; }
-  .hero__art { display: none; }
+  .feedhead { padding: 14px 14px; }
+  .feedhead__sub { display: none; }
   .toolbar { flex-direction: column; align-items: stretch; }
+  .fab { display: grid; }
 }
 </style>

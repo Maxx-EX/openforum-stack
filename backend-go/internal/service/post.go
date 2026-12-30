@@ -42,6 +42,7 @@ type PostView struct {
 	Favorited    bool     `json:"favorited"`
 	CanEdit      bool     `json:"can_edit"`
 	Locked       bool     `json:"locked"`
+	Excerpt      string   `json:"excerpt,omitempty"`
 	Paywall      *Paywall `json:"paywall,omitempty"`
 }
 
@@ -539,6 +540,11 @@ func (s *Service) decoratePostList(ctx context.Context, viewerID uint64, posts [
 		v.TagList = tags
 		v.Liked, v.Favorited = liked[p.ID], faved[p.ID]
 		v.CanEdit = viewerID != 0 && (viewerID == p.AuthorID)
+		// A feed card without a summary used to be a bare title; hand the
+		// client a short plain-text excerpt so every card carries some body.
+		if v.Summary == "" {
+			v.Excerpt = excerptText(p.ContentText, 180)
+		}
 		out = append(out, v)
 	}
 	return out, nil
@@ -709,6 +715,16 @@ func sortByScore(items []model.Post) {
 
 // RelatedPosts suggests reading next to a post: same category first, then posts
 // sharing a tag, deduplicated and excluding the post itself.
+// excerptText flattens whitespace and cuts at a rune boundary.
+func excerptText(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
 func (s *Service) RelatedPosts(ctx context.Context, viewerID, postID uint64, limit int) ([]PostView, error) {
 	var post model.Post
 	if err := s.DB.WithContext(ctx).Take(&post, postID).Error; err != nil {
