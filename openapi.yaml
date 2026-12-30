@@ -4488,3 +4488,120 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+  /collections:
+    get:
+      tags:
+      - collections
+      operationId: get_collections
+      summary: 合集列表
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+    post:
+      tags:
+      - collections
+      operationId: post_collections
+      summary: 新建合集
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+  /collections/{id}:
+    get:
+      tags:
+      - collections
+      operationId: get_collections_id
+      summary: 合集详情（:id 为 slug）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+    patch:
+      tags:
+      - collections
+      operationId: patch_collections_id
+      summary: 修改合集
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - collections
+      operationId: delete_collections_id
+      summary: 删除合集
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+      security:
+      - bearerAuth: []
+  /me/api-keys:
+    get:
+      tags:
+      - api-keys
+      operationId: get_me_api_keys
+      summary: 我的 API 令牌
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - api-keys
+      operationId: post_me_api_keys
+      summary: 创建 API 令牌（明文只出现一次）
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+      security:
+      - bearerAuth: []

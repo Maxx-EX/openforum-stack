@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Bell, ChatDotRound, Compass, HomeFilled, Moon, Plus, Search, Setting, Sunny,
-  Trophy, User, VideoCamera, Postcard, DataLine, ShoppingBag, Stamp, Document, Star, VideoPlay,
+  Trophy, User, VideoCamera, Postcard, DataLine, ShoppingBag, Stamp, Document, Star, VideoPlay, Notebook,
 } from '@element-plus/icons-vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -36,6 +36,7 @@ const nav = computed(() =>
     { to: '/me', label: 'nav.me', icon: User, auth: true },
     { to: '/videos', label: 'nav.videos', icon: VideoCamera, module: 'video' },
     { to: '/live', label: 'nav.live', icon: VideoPlay, module: 'live' },
+    { to: '/collections', label: 'nav.collections', icon: Notebook },
     { to: '/notifications', label: 'nav.notifications', icon: Bell, auth: true, badge: notifications.unread },
     { to: '/bookmarks', label: 'nav.bookmarks', icon: Star, auth: true },
     { to: '/drafts', label: 'nav.drafts', icon: Document, auth: true },

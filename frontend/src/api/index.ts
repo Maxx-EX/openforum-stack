@@ -534,6 +534,57 @@ export const liveApi = {
   send: (id: number, content: string) => api.post<LiveMessage>(`/live/${id}/messages`, { content }),
 }
 
+export interface Collection {
+  id: number
+  public_id: string
+  owner_id: number
+  title: string
+  slug: string
+  summary: string
+  cover_url: string
+  visibility: string
+  post_count: number
+  owner_name: string
+  owner_handle: string
+  owner_avatar: string
+  is_owner: boolean
+  can_edit: boolean
+  items?: Post[]
+  created_at: string
+  updated_at: string
+}
+
+export const collectionApi = {
+  list: (params: Record<string, unknown> = {}) => api.get<Paged<Collection>>('/collections', params),
+  detail: (slug: string) => api.get<Collection>(`/collections/${slug}`),
+  create: (payload: Record<string, unknown>) => api.post<Collection>('/collections', payload),
+  update: (id: number, payload: Record<string, unknown>) => api.patch<Collection>(`/collections/${id}`, payload),
+  remove: (id: number) => api.del(`/collections/${id}`),
+  addItem: (id: number, postID: number, note = '') => api.post<Collection>(`/collections/${id}/items`, { post_id: postID, note }),
+  removeItem: (id: number, postID: number) => api.del(`/collections/${id}/items/${postID}`),
+  reorder: (id: number, postIDs: number[]) => api.patch<{ reordered: boolean }>(`/collections/${id}/order`, { post_ids: postIDs }),
+}
+
+export interface APIKey {
+  id: number
+  name: string
+  prefix: string
+  scopes: string[]
+  ip_whitelist: string
+  expires_at?: string | null
+  last_used_at?: string | null
+  call_count: number
+  revoked_at?: string | null
+  created_at: string
+  key?: string
+}
+
+export const apiKeyApi = {
+  list: () => api.get<{ items: APIKey[] }>('/me/api-keys'),
+  create: (payload: Record<string, unknown>) => api.post<APIKey>('/me/api-keys', payload),
+  revoke: (id: number) => api.del<{ revoked: boolean }>(`/me/api-keys/${id}`),
+}
+
 export const pointsApi = {
   overview: () => api.get<Record<string, unknown>>('/points'),
   checkin: () => api.post<{ reward: number; streak: number }>('/points/checkin'),

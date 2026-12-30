@@ -54,6 +54,9 @@ func New(o Options) *gin.Engine {
 	staff := middleware.RequireRole(model.RoleModerator)
 	admin := middleware.RequireRole(model.RoleAdmin)
 	api := r.Group("/api/v1")
+	// X-API-Key is accepted anywhere a bearer token is; scoped checks happen
+	// in RequirePermission, staff gates stay interactive-only.
+	api.Use(o.Loader.APIKeyAuth())
 
 	// ---- public -----------------------------------------------------------
 	api.GET("/healthz", h.Health)
@@ -120,6 +123,8 @@ func New(o Options) *gin.Engine {
 		content.GET("/live", middleware.ModuleGate(cfg, "live"), h.ListLive)
 		content.GET("/live/:id", middleware.ModuleGate(cfg, "live"), h.LiveDetail)
 		content.GET("/live/:id/messages", middleware.ModuleGate(cfg, "live"), h.LiveMessages)
+		content.GET("/collections", h.ListCollections)
+		content.GET("/collections/:id", h.CollectionDetail)
 		content.GET("/plans", h.Plans)
 		content.GET("/certification/types", middleware.ModuleGate(cfg, "certification"), h.CertificationCatalog)
 		// Marketplace catalogue is public; buying needs a session (below).
@@ -136,6 +141,9 @@ func New(o Options) *gin.Engine {
 		user.GET("/me/favorites", h.MyFavorites)
 		user.GET("/me/drafts", h.MyDrafts)
 		user.GET("/me/tag-preferences", h.TagPreferences)
+		user.GET("/me/api-keys", h.ListAPIKeys)
+		user.POST("/me/api-keys", h.CreateAPIKey)
+		user.DELETE("/me/api-keys/:id", h.RevokeAPIKey)
 		user.POST("/me/tag-preferences", h.SetTagPreference)
 		user.PUT("/me/preferences", h.SetPreferences)
 		user.POST("/push/subscribe", h.PushSubscribe)
@@ -230,6 +238,16 @@ func New(o Options) *gin.Engine {
 			videos.DELETE("/:id", h.DeleteVideo)
 			videos.POST("/:id/like", h.LikeVideo)
 			videos.POST("/:id/playback", h.RecordPlayback)
+		}
+
+		collections := user.Group("/collections")
+		{
+			collections.POST("", can("post.create"), h.CreateCollection)
+			collections.PATCH("/:id", h.UpdateCollection)
+			collections.DELETE("/:id", h.DeleteCollection)
+			collections.POST("/:id/items", h.AddCollectionItem)
+			collections.DELETE("/:id/items/:post_id", h.RemoveCollectionItem)
+			collections.PATCH("/:id/order", h.ReorderCollection)
 		}
 
 		live := user.Group("/live", middleware.ModuleGate(cfg, "live"))

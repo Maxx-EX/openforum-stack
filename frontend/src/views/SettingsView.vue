@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import UserAvatar from '@/components/UserAvatar.vue'
-import { authApi, notificationApi, preferencesApi, systemApi, type UserPreferences } from '@/api'
+import { apiKeyApi, authApi, notificationApi, preferencesApi, systemApi, type APIKey, type UserPreferences } from '@/api'
 import { api, errorMessage } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationStore } from '@/stores/notifications'
@@ -21,7 +21,7 @@ function chooseLocale(l: 'zh' | 'en') {
 const notifications = useNotificationStore()
 const router = useRouter()
 
-const tab = ref<'profile' | 'account' | 'notifications' | 'watermark' | 'sessions' | 'appearance'>('profile')
+const tab = ref<'profile' | 'account' | 'notifications' | 'watermark' | 'sessions' | 'api' | 'appearance'>('profile')
 const saving = ref(false)
 const sessions = ref<Array<Record<string, any>>>([])
 const prefs = ref<Record<string, boolean>>({})
@@ -30,6 +30,66 @@ const watermark = ref<UserPreferences | null>(null)
 const watermarkMode = ref<'off' | 'name' | 'id'>('name')
 const watermarkBusy = ref(false)
 const sessionsBusy = ref(false)
+
+// --- API tokens ---------------------------------------------------------
+const keys = ref<APIKey[]>([])
+const keysBusy = ref(false)
+const keyForm = ref({ name: '', scopes: [] as string[], expires_days: 0, ip_whitelist: '' })
+const freshKey = ref('')
+const scopeOptions = [
+  { value: 'post.create', label: '发帖' },
+  { value: 'comment.create', label: '评论' },
+  { value: 'like.create', label: '点赞 / 收藏' },
+  { value: 'follow.create', label: '关注' },
+  { value: 'message.send', label: '发私信' },
+  { value: 'post.*', label: '帖子全部权限' },
+]
+
+function toggleScope(scope: string) {
+  const list = keyForm.value.scopes
+  keyForm.value.scopes = list.includes(scope) ? list.filter((x) => x !== scope) : [...list, scope]
+}
+
+async function loadKeys() {
+  keysBusy.value = true
+  try {
+    keys.value = (await apiKeyApi.list()).items
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    keysBusy.value = false
+  }
+}
+
+async function createKey() {
+  if (!keyForm.value.name.trim()) return
+  keysBusy.value = true
+  try {
+    const key = await apiKeyApi.create({ ...keyForm.value })
+    freshKey.value = key.key || ''
+    keyForm.value = { name: '', scopes: [], expires_days: 0, ip_whitelist: '' }
+    await loadKeys()
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    keysBusy.value = false
+  }
+}
+
+async function revokeKey(key: APIKey) {
+  if (!window.confirm(`吊销「${key.name}」？用它的脚本会立刻失效。`)) return
+  try {
+    await apiKeyApi.revoke(key.id)
+    await loadKeys()
+    ui.toast('已吊销', 'success')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  }
+}
+
+function copyFresh() {
+  navigator.clipboard?.writeText(freshKey.value).then(() => ui.toast('已复制', 'success'), () => undefined)
+}
 
 const form = reactive({
   nickname: '',
@@ -206,6 +266,7 @@ onMounted(async () => {
         <button :class="{ on: tab === 'notifications' }" @click="tab = 'notifications'">通知</button>
         <button :class="{ on: tab === 'watermark' }" @click="tab = 'watermark'">图片水印</button>
         <button :class="{ on: tab === 'sessions' }" @click="tab = 'sessions'">登录设备</button>
+        <button :class="{ on: tab === 'api' }" @click="tab = 'api'; !keys.length && loadKeys()">API 令牌</button>
         <button :class="{ on: tab === 'appearance' }" @click="tab = 'appearance'">外观</button>
       </nav>
 
@@ -331,7 +392,61 @@ onMounted(async () => {
           <p v-else class="faint">暂无其他登录记录。</p>
         </template>
 
-        <template v-else>
+        <template v-else-if="tab === 'api'">
+          <h2>API 令牌</h2>
+          <p class="faint" style="font-size: 13px">
+            给脚本或第三方应用发一个令牌，请求时带 <code>X-API-Key</code> 头即可代替登录态。令牌只在创建时显示一次，服务端只存哈希。
+          </p>
+
+          <div v-if="freshKey" class="notice" style="background: rgba(110,231,183,0.1); color: var(--accent)">
+            <div style="font-size: 13px; margin-bottom: 6px">复制保存，离开页面就看不到了：</div>
+            <div class="row" style="gap: 8px">
+              <code style="flex: 1 1 auto; word-break: break-all; font-size: 12.5px">{{ freshKey }}</code>
+              <button class="btn btn--sm" @click="copyFresh">复制</button>
+            </div>
+          </div>
+
+          <div class="grid grid--2">
+            <div class="field"><label>令牌名称</label><input v-model="keyForm.name" class="input" maxlength="80" placeholder="例如：CI 自动发帖" /></div>
+            <div class="field"><label>有效天数（0 表示长期）</label><input v-model.number="keyForm.expires_days" class="input" type="number" min="0" max="3650" /></div>
+          </div>
+          <div class="field">
+            <label>权限范围</label>
+            <div class="row wrap" style="gap: 8px">
+              <label v-for="sc in scopeOptions" :key="sc.value" class="pill" style="cursor: pointer; gap: 6px">
+                <input type="checkbox" :checked="keyForm.scopes.includes(sc.value)" @change="toggleScope(sc.value)" />
+                {{ sc.label }}
+              </label>
+            </div>
+            <span class="faint" style="font-size: 12px">不勾任何范围时只能读取公开数据；令牌永远不会被允许进入管理后台。</span>
+          </div>
+          <div class="field"><label>IP 白名单（可选，逗号分隔）</label><input v-model="keyForm.ip_whitelist" class="input" placeholder="203.0.113.7, 10.0.0.0" /></div>
+          <button class="btn btn--primary" :disabled="keysBusy || !keyForm.name.trim()" @click="createKey">创建令牌</button>
+
+          <div class="divider" />
+          <h3 style="font-size: 15px">已有令牌</h3>
+          <p v-if="!keys.length" class="faint" style="font-size: 13px">还没有任何令牌。</p>
+          <ul class="sessions">
+            <li v-for="k in keys" :key="k.id" class="session">
+              <div class="grow">
+                <div style="font-size: 14px">
+                  {{ k.name }}
+                  <span class="pill" style="margin-left: 6px">{{ k.prefix }}…</span>
+                  <span v-if="k.revoked_at" class="pill pill--warn" style="margin-left: 6px">已吊销</span>
+                </div>
+                <div class="faint" style="font-size: 12px; margin-top: 3px">
+                  {{ k.scopes.length ? k.scopes.join(' · ') : '只读' }} ·
+                  调用 {{ k.call_count }} 次
+                  <span v-if="k.last_used_at"> · 最近 {{ formatDate(k.last_used_at, 'YYYY-MM-DD HH:mm') }}</span>
+                  <span v-if="k.expires_at"> · 到期 {{ formatDate(k.expires_at, 'YYYY-MM-DD') }}</span>
+                </div>
+              </div>
+              <button v-if="!k.revoked_at" class="btn btn--sm btn--danger" :disabled="keysBusy" @click="revokeKey(k)">吊销</button>
+            </li>
+          </ul>
+        </template>
+
+        <template v-else-if="tab === 'appearance'">
           <h2>外观</h2>
           <p class="faint" style="font-size: 13px">跟随系统或手动选择深色 / 浅色主题。</p>
           <div class="row" style="gap: 10px; margin-top: 12px">

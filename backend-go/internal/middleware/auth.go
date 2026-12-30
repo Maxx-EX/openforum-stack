@@ -153,6 +153,12 @@ func Attach(c *gin.Context, id Identity) {
 // Auth requires a valid token.
 func (l *Loader) Auth() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// APIKeyAuth runs earlier on the /api group; a key identity already
+		// satisfies "signed in" without a bearer token.
+		if existing := IdentityFrom(c); existing.UserID != 0 {
+			c.Next()
+			return
+		}
 		token := httpx.Bearer(c)
 		if token == "" {
 			httpx.Fail(c, httpx.CodeUnauthorized, "missing authorization token")
@@ -231,6 +237,12 @@ func (l *Loader) APIKeyAuth() gin.HandlerFunc {
 			Scopes: strings.Split(key.Scopes, ","),
 		}
 		Attach(c, id)
+		// Best-effort usage accounting; a failed update must not block the call.
+		now := time.Now().UTC()
+		_ = l.DB.Model(&model.APIKey{}).Where("id = ?", key.ID).Updates(map[string]interface{}{
+			"last_used_at": now,
+			"call_count":   gorm.Expr("call_count + 1"),
+		}).Error
 		c.Next()
 	}
 }

@@ -309,11 +309,31 @@ type RequirePermissionAuthorizer interface {
 
 // RequirePermission enforces a named capability, honouring the built-in role
 // matrix and any custom role grants.
+// scopeAllows mirrors service.ScopeAllows without importing service (which
+// imports middleware).
+func scopeAllows(scopes []string, permission string) bool {
+	for _, sc := range scopes {
+		if sc == "*" || sc == permission {
+			return true
+		}
+		if len(sc) > 2 && sc[len(sc)-2:] == ".*" && len(permission) >= len(sc)-1 && permission[:len(sc)-1] == sc[:len(sc)-1] {
+			return true
+		}
+	}
+	return false
+}
+
 func RequirePermission(authz RequirePermissionAuthorizer, permission string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := IdentityFrom(c)
 		if id.UserID == 0 {
 			httpx.Fail(c, httpx.CodeUnauthorized, "authentication required")
+			return
+		}
+		// API keys never exceed the account's own permissions, and they always
+		// need an explicit scope for gated endpoints.
+		if id.APIKeyID != 0 && !scopeAllows(id.Scopes, permission) {
+			httpx.Fail(c, httpx.CodeForbidden, "api key scope does not allow: "+permission)
 			return
 		}
 		if !authz.HasPermission(id.UserID, id.Role, permission) {
@@ -330,6 +350,12 @@ func RequireRole(min string) gin.HandlerFunc {
 		id := IdentityFrom(c)
 		if id.UserID == 0 {
 			httpx.Fail(c, httpx.CodeUnauthorized, "authentication required")
+			return
+		}
+		if id.APIKeyID != 0 {
+			// Staff gates stay interactive-only: a stolen token must not be able
+			// to reach the admin panel.
+			httpx.Fail(c, httpx.CodeForbidden, "api keys cannot be used for staff actions")
 			return
 		}
 		if RoleRank(id.Role) < RoleRank(min) {
