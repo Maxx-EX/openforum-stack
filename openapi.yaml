@@ -4356,3 +4356,135 @@ paths:
                 $ref: '#/components/schemas/Envelope'
         '404':
           $ref: '#/components/responses/Error'
+  /live:
+    get:
+      tags:
+      - live
+      operationId: get_live
+      summary: 直播列表
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+    post:
+      tags:
+      - live
+      operationId: post_live
+      summary: 创建直播间
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+  /live/{id}:
+    get:
+      tags:
+      - live
+      operationId: get_live_id
+      summary: 直播间详情
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+  /live/{id}/start:
+    post:
+      tags:
+      - live
+      operationId: post_live_id_start
+      summary: 开播并通知预约者
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+      security:
+      - bearerAuth: []
+  /live/{id}/end:
+    post:
+      tags:
+      - live
+      operationId: post_live_id_end
+      summary: 结束直播
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+      security:
+      - bearerAuth: []
+  /live/{id}/reminder:
+    post:
+      tags:
+      - live
+      operationId: post_live_id_reminder
+      summary: 预约开播提醒
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+      security:
+      - bearerAuth: []
+  /live/{id}/messages:
+    get:
+      tags:
+      - live
+      operationId: get_live_id_messages
+      summary: 房间聊天记录
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'

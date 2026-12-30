@@ -27,6 +27,9 @@ const followedTags = ref<Array<{ tag: string; following: boolean; muted: boolean
 const people = ref<PublicUser[]>([])
 const siteName = ref('OpenForum')
 const siteTagline = ref('开放、自托管的社区平台')
+const notice = ref('')
+const noticeURL = ref('')
+const noticeHidden = ref(false)
 const freshCount = ref(0)
 const freshTopId = ref(0)
 const sentinel = ref<HTMLElement | null>(null)
@@ -106,6 +109,11 @@ function pickSort(s: 'new' | 'hot' | 'top') {
   load()
 }
 
+function dismissNotice() {
+  noticeHidden.value = true
+  try { sessionStorage.setItem('of:notice', notice.value) } catch { /* private mode */ }
+}
+
 function onChanged(updated: Post) {
   posts.value = posts.value.map((p) => (p.id === updated.id ? updated : p))
 }
@@ -127,6 +135,9 @@ onMounted(async () => {
     systemApi.settings().then((s) => {
       siteName.value = s['site.name'] || siteName.value
       siteTagline.value = s['site.tagline'] || siteTagline.value
+      notice.value = s['site.notice'] || ''
+      noticeURL.value = s['site.notice_url'] || ''
+      try { noticeHidden.value = sessionStorage.getItem('of:notice') === notice.value } catch { /* private mode */ }
     }),
   ])
 
@@ -183,6 +194,13 @@ onBeforeUnmount(() => {
         </template>
       </div>
     </section>
+
+    <div v-if="notice && !noticeHidden" class="notice card">
+      <span class="notice__dot">•</span>
+      <a v-if="noticeURL" :href="noticeURL" target="_blank" rel="noopener noreferrer" class="notice__text">{{ notice }}</a>
+      <span v-else class="notice__text">{{ notice }}</span>
+      <button class="notice__x" aria-label="关闭公告" @click="dismissNotice">×</button>
+    </div>
 
     <div class="home__grid">
       <div class="home__main">
@@ -334,4 +352,9 @@ onBeforeUnmount(() => {
   .toolbar { flex-direction: column; align-items: stretch; }
   .fab { display: grid; }
 }
+.notice { display: flex; align-items: center; gap: 10px; padding: 9px 14px; margin-bottom: 12px; font-size: 13px; border-color: rgba(110, 231, 183, 0.28); }
+.notice__dot { color: var(--accent); }
+.notice__text { flex: 1 1 auto; min-width: 0; color: var(--text-soft); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.notice__text:hover { color: var(--text); text-decoration: underline; }
+.notice__x { border: 0; background: transparent; color: var(--text-faint); font-size: 16px; cursor: pointer; line-height: 1; padding: 2px 4px; }
 </style>

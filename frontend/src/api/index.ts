@@ -483,6 +483,57 @@ export const channelApi = {
   unsubscribe: (id: number) => api.del(`/channels/${id}/subscribe`),
 }
 
+export interface LiveSession {
+  id: number
+  host_id: number
+  title: string
+  summary: string
+  cover_url: string
+  provider: string
+  embed_url?: string
+  status: 'scheduled' | 'live' | 'ended' | 'cancelled'
+  visibility: string
+  chat_enabled: boolean
+  starts_at?: string | null
+  started_at?: string | null
+  ended_at?: string | null
+  viewer_count: number
+  reminder_count: number
+  post_id: number
+  host_name: string
+  host_username: string
+  host_avatar: string
+  is_host: boolean
+  reminded: boolean
+  can_manage: boolean
+  embeddable: boolean
+  created_at: string
+}
+
+export interface LiveMessage {
+  id: number
+  live_id: number
+  user_id: number
+  content: string
+  username: string
+  avatar_url: string
+  created_at: string
+}
+
+export const liveApi = {
+  list: (params: Record<string, unknown> = {}) => api.get<Paged<LiveSession>>('/live', params),
+  detail: (id: number | string) => api.get<LiveSession>(`/live/${id}`),
+  create: (payload: Record<string, unknown>) => api.post<LiveSession>('/live', payload),
+  update: (id: number, payload: Record<string, unknown>) => api.patch<LiveSession>(`/live/${id}`, payload),
+  start: (id: number) => api.post<LiveSession>(`/live/${id}/start`),
+  end: (id: number) => api.post<LiveSession>(`/live/${id}/end`),
+  join: (id: number) => api.post<{ viewer_count: number }>(`/live/${id}/join`),
+  remind: (id: number) => api.post<{ reminded: boolean; reminder_count: number }>(`/live/${id}/reminder`),
+  unremind: (id: number) => api.del<{ reminded: boolean; reminder_count: number }>(`/live/${id}/reminder`),
+  messages: (id: number) => api.get<{ items: LiveMessage[] }>(`/live/${id}/messages`),
+  send: (id: number, content: string) => api.post<LiveMessage>(`/live/${id}/messages`, { content }),
+}
+
 export const pointsApi = {
   overview: () => api.get<Record<string, unknown>>('/points'),
   checkin: () => api.post<{ reward: number; streak: number }>('/points/checkin'),

@@ -453,7 +453,9 @@ async function saveSiteIdentity() {
   try {
     await api.put('/admin/settings', { key: 'site.name', value: settingDraft.value['site.name'] || '' })
     await api.put('/admin/settings', { key: 'site.tagline', value: settingDraft.value['site.tagline'] || '' })
-    ui.toast('站点名称已更新', 'success')
+    await api.put('/admin/settings', { key: 'site.notice', value: settingDraft.value['site.notice'] || '' })
+    await api.put('/admin/settings', { key: 'site.notice_url', value: settingDraft.value['site.notice_url'] || '' })
+    ui.toast('站点信息已更新', 'success')
   } catch (e) {
     ui.toast(errorMessage(e), 'error')
   }
@@ -984,8 +986,18 @@ onMounted(loadTab)
                 <input v-model="settingDraft['site.tagline']" class="input" placeholder="开放 · 协作 · 共享" />
               </div>
             </div>
+            <div class="row" style="gap: 10px; flex-wrap: wrap">
+              <div class="field" style="flex: 1; min-width: 300px">
+                <label>首页公告（留空则不显示，观众可点 × 关掉）</label>
+                <input v-model="settingDraft['site.notice']" class="input" placeholder="例如：本周六晚八点社区线上直播" />
+              </div>
+              <div class="field" style="flex: 1; min-width: 220px">
+                <label>公告链接（可选）</label>
+                <input v-model="settingDraft['site.notice_url']" class="input" placeholder="https://… 或 /live/1" />
+              </div>
+            </div>
             <div class="row" style="gap: 8px; margin-top: 8px">
-              <button class="btn btn--sm btn--primary" @click="saveSiteIdentity">保存站点名</button>
+              <button class="btn btn--sm btn--primary" @click="saveSiteIdentity">保存站点信息</button>
               <span class="faint" style="font-size: 12px; align-self: center">发信里的 <code v-pre>{{site}}</code> 占位符会自动换成新名字</span>
             </div>
           </section>

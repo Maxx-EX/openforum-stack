@@ -117,6 +117,9 @@ func New(o Options) *gin.Engine {
 		content.GET("/channels/:id", middleware.ModuleGate(cfg, "channels"), h.ChannelDetail)
 		content.GET("/videos", middleware.ModuleGate(cfg, "video"), h.ListVideos)
 		content.GET("/videos/:id", middleware.ModuleGate(cfg, "video"), h.VideoDetail)
+		content.GET("/live", middleware.ModuleGate(cfg, "live"), h.ListLive)
+		content.GET("/live/:id", middleware.ModuleGate(cfg, "live"), h.LiveDetail)
+		content.GET("/live/:id/messages", middleware.ModuleGate(cfg, "live"), h.LiveMessages)
 		content.GET("/plans", h.Plans)
 		content.GET("/certification/types", middleware.ModuleGate(cfg, "certification"), h.CertificationCatalog)
 		// Marketplace catalogue is public; buying needs a session (below).
@@ -227,6 +230,18 @@ func New(o Options) *gin.Engine {
 			videos.DELETE("/:id", h.DeleteVideo)
 			videos.POST("/:id/like", h.LikeVideo)
 			videos.POST("/:id/playback", h.RecordPlayback)
+		}
+
+		live := user.Group("/live", middleware.ModuleGate(cfg, "live"))
+		{
+			live.POST("", can("post.create"), h.CreateLive)
+			live.PATCH("/:id", h.UpdateLive)
+			live.POST("/:id/start", h.StartLive)
+			live.POST("/:id/end", h.EndLive)
+			live.POST("/:id/join", h.JoinLive)
+			live.POST("/:id/reminder", h.LiveReminder)
+			live.DELETE("/:id/reminder", h.LiveReminder)
+			live.POST("/:id/messages", h.PostLiveMessage)
 		}
 
 		channels := user.Group("/channels", middleware.ModuleGate(cfg, "channels"))

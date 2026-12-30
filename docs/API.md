@@ -71,6 +71,7 @@ POST /auth/login   { "identifier": "admin", "password": "…", "totp_code": "…
 | 群聊 | `GET/POST /conversations`、`POST /conversations/group`、`GET/POST /conversations/:id/members`、`DELETE /conversations/:id/members/:uid` |
 | 官方群发 | `POST /admin/official/broadcast`（写到每个成员的私信收件箱） |
 | 标签偏好 | `GET /me/tag-preferences`、`POST /me/tag-preferences`（follow / mute） |
+| 直播 | `GET/POST /live`、`GET /live/:id`、`POST /live/:id/{start,end,join,reminder,messages}` |
 | 视频 | `POST /videos/upload`、`PUT /videos/upload/:upload_id/parts`、`POST …/complete`、`GET /videos/:id` |
 | 通知 | `GET /notifications`、`GET /notifications/count`、`POST /notifications/read`、`PUT /notifications/prefs` |
 | 积分 | `GET /points`、`POST /points/checkin`、`GET /points/leaderboard`、`POST /tasks/:code/claim` |

@@ -181,7 +181,7 @@ type ModulesConfig struct {
 // AllModules lists every switchable module key.
 var AllModules = []string{
 	"auth", "verification", "oauth", "profile", "follow", "forum", "comments",
-	"groups", "channels", "video", "ai_moderation", "recommendation", "search",
+	"groups", "channels", "video", "live", "ai_moderation", "recommendation", "search",
 	"certification", "notifications", "points", "membership", "marketplace",
 	"admin", "system", "pwa",
 }
@@ -194,6 +194,7 @@ var Dependencies = map[string][]string{
 	"groups":         {"auth", "profile"},
 	"channels":       {"auth", "profile"},
 	"video":          {"profile", "forum"},
+	"live":           {"profile"},
 	"ai_moderation":  {"forum"},
 	"recommendation": {"forum", "search"},
 	"search":         {"forum"},
@@ -318,7 +319,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("video.workers", 2)
 	v.SetDefault("video.segment_time", 6)
 
-	v.SetDefault("app.version", "1.2.2")
+	v.SetDefault("app.version", "1.3.0")
 	v.SetDefault("app.edition", "full")
 	v.SetDefault("payment.provider", "manual")
 	v.SetDefault("payment.stripe_secret", "")
@@ -374,7 +375,7 @@ func (c *Config) normalize() {
 			c.DB.Host, c.DB.Port, c.DB.User, c.DB.Password, c.DB.Name, c.DB.SSLMode)
 	}
 	if c.App.Version == "" {
-		c.App.Version = "1.2.2"
+		c.App.Version = "1.3.0"
 	}
 	if c.App.Edition == "" {
 		c.App.Edition = c.Modules.Edition
