@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PostCard from '@/components/PostCard.vue'
 import SkeletonList from '@/components/SkeletonList.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -27,8 +27,43 @@ const followedTags = ref<Array<{ tag: string; following: boolean; muted: boolean
 const people = ref<PublicUser[]>([])
 const siteName = ref('OpenForum')
 const siteTagline = ref('开放、自托管的社区平台')
+const freshCount = ref(0)
+const freshTopId = ref(0)
+const sentinel = ref<HTMLElement | null>(null)
+
+// Filters survive a reload: coming back from a post should land on the same
+// shelf you left, not reset to "hot" every time.
+const SORT_KEY = 'of:home:sort'
+const CAT_KEY = 'of:home:cat'
+let pollTimer: number | undefined
+let observer: IntersectionObserver | undefined
+
+// Cheap "anything new?" probe: one row of the newest posts, compared with the
+// id we already show. Kept out of the WebSocket path so it still works when the
+// socket is down.
+async function checkFresh() {
+  if (document.hidden || loading.value || freshCount.value) return
+  try {
+    const res = await contentApi.posts({ page: 1, page_size: 20, sort: 'new' })
+    if (!res.items.length) return
+    const shown = new Set(posts.value.map((p) => p.id))
+    const unseen = res.items.filter((p) => !shown.has(p.id))
+    // With a category filter active only that shelf counts as new.
+    const relevant = activeCategory.value ? unseen.filter((p) => p.category_id === activeCategory.value) : unseen
+    if (posts.value.length && relevant.length) {
+      freshCount.value = relevant.length
+      freshTopId.value = relevant[0].id
+    }
+  } catch {
+    /* a failed probe must never disturb the feed */
+  }
+}
 
 async function load(reset = true) {
+  if (reset) {
+    freshCount.value = 0
+    freshTopId.value = 0
+  }
   if (reset) {
     loading.value = true
     page.value = 1
@@ -44,6 +79,8 @@ async function load(reset = true) {
     })
     posts.value = reset ? res.items : [...posts.value, ...res.items]
     hasMore.value = res.page.has_more
+    await nextTick()
+    watchSentinel()
   } catch (e) {
     ui.toast(errorMessage(e), 'error')
   } finally {
@@ -59,11 +96,13 @@ async function loadMore() {
 
 function pickCategory(id: number) {
   activeCategory.value = id
+  try { localStorage.setItem(CAT_KEY, String(id)) } catch { /* private mode */ }
   load()
 }
 
 function pickSort(s: 'new' | 'hot' | 'top') {
   sort.value = s
+  try { localStorage.setItem(SORT_KEY, s) } catch { /* private mode */ }
   load()
 }
 
@@ -72,6 +111,13 @@ function onChanged(updated: Post) {
 }
 
 onMounted(async () => {
+  try {
+    const savedSort = localStorage.getItem(SORT_KEY)
+    if (savedSort === 'new' || savedSort === 'hot' || savedSort === 'top') sort.value = savedSort
+    const savedCat = Number(localStorage.getItem(CAT_KEY) || 0)
+    if (Number.isFinite(savedCat) && savedCat > 0) activeCategory.value = savedCat
+  } catch { /* private mode */ }
+
   await load()
   Promise.allSettled([
     contentApi.categories().then((r) => (categories.value = r)),
@@ -83,6 +129,35 @@ onMounted(async () => {
       siteTagline.value = s['site.tagline'] || siteTagline.value
     }),
   ])
+
+  // Auto-load on scroll: the sentinel sits right under the last card, so the
+  // next page is already in flight by the time you reach the button.
+  if (typeof IntersectionObserver !== 'undefined') {
+    observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting) && hasMore.value && !loadingMore.value && !loading.value) {
+        loadMore()
+      }
+    }, { rootMargin: '400px 0px' })
+  }
+  watchSentinel()
+
+  pollTimer = window.setInterval(checkFresh, 45000)
+  document.addEventListener('visibilitychange', onVisible)
+})
+
+function onVisible() {
+  if (!document.hidden) checkFresh()
+}
+
+function watchSentinel() {
+  if (!observer) return
+  if (sentinel.value) observer.observe(sentinel.value)
+}
+
+onBeforeUnmount(() => {
+  if (pollTimer) window.clearInterval(pollTimer)
+  if (observer) observer.disconnect()
+  document.removeEventListener('visibilitychange', onVisible)
 })
 </script>
 
@@ -130,13 +205,18 @@ onMounted(async () => {
           </div>
         </div>
 
-        <SkeletonList v-if="loading" :count="3" />
+        <button v-if="freshCount" class="fresh" @click="load()">
+          <span class="fresh__dot" />有 {{ freshCount }} 条新帖子 · 点此刷新
+        </button>
+
+        <SkeletonList v-if="loading" :count="4" />
         <template v-else>
           <EmptyState v-if="!posts.length" :title="t('home.emptyFeed')" :hint="t('home.community')">
             <router-link to="/compose" class="btn btn--primary" style="margin-top: 10px">去发帖</router-link>
           </EmptyState>
           <div v-else class="feed">
             <PostCard v-for="p in posts" :key="p.id" :post="p" @changed="onChanged" />
+            <div ref="sentinel" class="sentinel" aria-hidden="true" />
           </div>
           <div v-if="hasMore" class="more">
             <button class="btn" :disabled="loadingMore" @click="loadMore">
@@ -155,7 +235,7 @@ onMounted(async () => {
               <span class="faint">{{ t.post_count }}</span>
             </router-link>
           </div>
-          <p v-else class="faint" style="font-size: 13px; margin: 0">{{ t('home.noTags') }}</p>
+          <p v-else class="faint" style="font-size: 13px; margin: 0">标签会在发帖时自动生成，发第一篇就热闹起来了。</p>
         </section>
 
         <section v-if="followedTags.length" class="card card--pad">
@@ -224,6 +304,15 @@ onMounted(async () => {
 .seg button { border: 0; background: transparent; color: var(--text-soft); padding: 5px 11px; border-radius: 999px; font-size: 12.5px; cursor: pointer; }
 .seg button.on { background: var(--bg-elev); color: var(--text); }
 .feed { display: flex; flex-direction: column; gap: 12px; }
+.fresh {
+  display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 10px;
+  padding: 9px 14px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(110, 231, 183, 0.28); background: rgba(110, 231, 183, 0.09);
+  color: var(--accent); font-size: 13px;
+}
+.fresh:hover { background: rgba(110, 231, 183, 0.16); }
+.fresh__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px rgba(110, 231, 183, 0.16); }
+.sentinel { height: 1px; }
 .more { display: flex; justify-content: center; margin-top: 16px; }
 .home__aside { display: flex; flex-direction: column; gap: 14px; position: sticky; top: calc(var(--header-h) + 18px); }
 .home__aside h3 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-faint); margin-bottom: 10px; }
