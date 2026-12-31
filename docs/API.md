@@ -72,6 +72,7 @@ POST /auth/login   { "identifier": "admin", "password": "…", "totp_code": "…
 | 官方群发 | `POST /admin/official/broadcast`（写到每个成员的私信收件箱） |
 | 标签偏好 | `GET /me/tag-preferences`、`POST /me/tag-preferences`（follow / mute） |
 | 合集 | `GET/POST /collections`、`GET/PATCH/DELETE /collections/:id`、`POST/DELETE /collections/:id/items`、`PATCH /collections/:id/order` |
+| Webhook | `GET/POST /me/webhooks`、`PATCH/DELETE /me/webhooks/:id`、`POST /me/webhooks/:id/test`、`GET /me/webhooks/:id/deliveries` |
 | API 令牌 | `GET/POST /me/api-keys`、`DELETE /me/api-keys/:id`（请求头 `X-API-Key`） |
 | 直播 | `GET/POST /live`、`GET /live/:id`、`POST /live/:id/{start,end,join,reminder,messages}` |
 | 视频 | `POST /videos/upload`、`PUT /videos/upload/:upload_id/parts`、`POST …/complete`、`GET /videos/:id` |

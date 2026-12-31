@@ -34,6 +34,7 @@ export interface Post {
   title: string
   summary: string
   excerpt?: string
+  collections?: Array<{ id: number; slug: string; title: string; position: number; post_count: number }>
   content_html?: string
   cover_url?: string
   status: string
@@ -583,6 +584,34 @@ export const apiKeyApi = {
   list: () => api.get<{ items: APIKey[] }>('/me/api-keys'),
   create: (payload: Record<string, unknown>) => api.post<APIKey>('/me/api-keys', payload),
   revoke: (id: number) => api.del<{ revoked: boolean }>(`/me/api-keys/${id}`),
+}
+
+export interface Webhook {
+  id: number
+  url: string
+  events: string
+  active: boolean
+  fail_count: number
+  created_at: string
+}
+
+export interface WebhookDelivery {
+  id: number
+  event: string
+  status: string
+  attempts: number
+  last_error: string
+  delivered_at?: string | null
+  created_at: string
+}
+
+export const webhookApi = {
+  list: () => api.get<{ items: Webhook[]; catalogue: string[] }>('/me/webhooks'),
+  create: (payload: Record<string, unknown>) => api.post<{ webhook: Webhook; secret: string }>('/me/webhooks', payload),
+  update: (id: number, payload: Record<string, unknown>) => api.patch<Webhook>(`/me/webhooks/${id}`, payload),
+  remove: (id: number) => api.del(`/me/webhooks/${id}`),
+  test: (id: number) => api.post<{ delivered: boolean }>(`/me/webhooks/${id}/test`),
+  deliveries: (id: number) => api.get<{ items: WebhookDelivery[] }>(`/me/webhooks/${id}/deliveries`),
 }
 
 export const pointsApi = {

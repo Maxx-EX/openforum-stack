@@ -33,17 +33,18 @@ type PostInput struct {
 // PostView decorates a post for API responses.
 type PostView struct {
 	model.Post
-	AuthorName   string   `json:"author_name"`
-	AuthorAvatar string   `json:"author_avatar"`
-	CategorySlug string   `json:"category_slug"`
-	CategoryName string   `json:"category_name"`
-	TagList      []string `json:"tag_list"`
-	Liked        bool     `json:"liked"`
-	Favorited    bool     `json:"favorited"`
-	CanEdit      bool     `json:"can_edit"`
-	Locked       bool     `json:"locked"`
-	Excerpt      string   `json:"excerpt,omitempty"`
-	Paywall      *Paywall `json:"paywall,omitempty"`
+	AuthorName   string              `json:"author_name"`
+	AuthorAvatar string              `json:"author_avatar"`
+	CategorySlug string              `json:"category_slug"`
+	CategoryName string              `json:"category_name"`
+	TagList      []string            `json:"tag_list"`
+	Liked        bool                `json:"liked"`
+	Favorited    bool                `json:"favorited"`
+	CanEdit      bool                `json:"can_edit"`
+	Locked       bool                `json:"locked"`
+	Excerpt      string              `json:"excerpt,omitempty"`
+	Collections  []PostCollectionRef `json:"collections,omitempty"`
+	Paywall      *Paywall            `json:"paywall,omitempty"`
 }
 
 const (
@@ -522,9 +523,10 @@ func (s *Service) decoratePostList(ctx context.Context, viewerID uint64, posts [
 			faved[f.PostID] = true
 		}
 	}
+	colRefs := s.postCollectionRefs(ctx, viewerID, posts)
 	out := make([]PostView, 0, len(posts))
 	for _, p := range posts {
-		v := PostView{Post: p}
+		v := PostView{Post: p, Collections: colRefs[p.ID]}
 		if a, ok := authors[p.AuthorID]; ok {
 			v.AuthorName = a.Nickname
 			if v.AuthorName == "" {

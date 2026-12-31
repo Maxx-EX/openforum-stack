@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import UserAvatar from '@/components/UserAvatar.vue'
-import { apiKeyApi, authApi, notificationApi, preferencesApi, systemApi, type APIKey, type UserPreferences } from '@/api'
+import { apiKeyApi, authApi, notificationApi, preferencesApi, systemApi, webhookApi, type APIKey, type UserPreferences, type Webhook, type WebhookDelivery } from '@/api'
 import { api, errorMessage } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationStore } from '@/stores/notifications'
@@ -21,7 +21,7 @@ function chooseLocale(l: 'zh' | 'en') {
 const notifications = useNotificationStore()
 const router = useRouter()
 
-const tab = ref<'profile' | 'account' | 'notifications' | 'watermark' | 'sessions' | 'api' | 'appearance'>('profile')
+const tab = ref<'profile' | 'account' | 'notifications' | 'watermark' | 'sessions' | 'api' | 'webhooks' | 'appearance'>('profile')
 const saving = ref(false)
 const sessions = ref<Array<Record<string, any>>>([])
 const prefs = ref<Record<string, boolean>>({})
@@ -82,6 +82,93 @@ async function revokeKey(key: APIKey) {
     await apiKeyApi.revoke(key.id)
     await loadKeys()
     ui.toast('已吊销', 'success')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  }
+}
+
+// --- Webhooks -----------------------------------------------------------
+const hooks = ref<Webhook[]>([])
+const hookCatalogue = ref<string[]>([])
+const hookBusy = ref(false)
+const hookForm = ref({ url: '', events: [] as string[] })
+const freshSecret = ref('')
+const deliveryMap = ref<Record<number, WebhookDelivery[]>>({})
+
+function toggleHookEvent(ev: string) {
+  const list = hookForm.value.events
+  hookForm.value.events = list.includes(ev) ? list.filter((x) => x !== ev) : [...list, ev]
+}
+
+async function loadHooks() {
+  hookBusy.value = true
+  try {
+    const res = await webhookApi.list()
+    hooks.value = res.items
+    hookCatalogue.value = res.catalogue
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    hookBusy.value = false
+  }
+}
+
+async function createHook() {
+  hookBusy.value = true
+  try {
+    const res = await webhookApi.create({ ...hookForm.value })
+    freshSecret.value = res.secret
+    hookForm.value = { url: '', events: [] }
+    await loadHooks()
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    hookBusy.value = false
+  }
+}
+
+async function toggleHook(h: Webhook) {
+  try {
+    await webhookApi.update(h.id, { active: !h.active })
+    await loadHooks()
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  }
+}
+
+async function testHook(h: Webhook) {
+  hookBusy.value = true
+  try {
+    await webhookApi.test(h.id)
+    ui.toast('测试 ping 已送达', 'success')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    hookBusy.value = false
+  }
+}
+
+async function showDeliveries(h: Webhook) {
+  if (deliveryMap.value[h.id]) {
+    const next = { ...deliveryMap.value }
+    delete next[h.id]
+    deliveryMap.value = next
+    return
+  }
+  try {
+    const res = await webhookApi.deliveries(h.id)
+    deliveryMap.value = { ...deliveryMap.value, [h.id]: res.items }
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  }
+}
+
+async function removeHook(h: Webhook) {
+  if (!window.confirm(`删除这个 Webhook？之后不再投递任何事件。`)) return
+  try {
+    await webhookApi.remove(h.id)
+    await loadHooks()
+    ui.toast('已删除', 'success')
   } catch (e) {
     ui.toast(errorMessage(e), 'error')
   }
@@ -267,6 +354,7 @@ onMounted(async () => {
         <button :class="{ on: tab === 'watermark' }" @click="tab = 'watermark'">图片水印</button>
         <button :class="{ on: tab === 'sessions' }" @click="tab = 'sessions'">登录设备</button>
         <button :class="{ on: tab === 'api' }" @click="tab = 'api'; !keys.length && loadKeys()">API 令牌</button>
+        <button :class="{ on: tab === 'webhooks' }" @click="tab = 'webhooks'; !hooks.length && loadHooks()">Webhook</button>
         <button :class="{ on: tab === 'appearance' }" @click="tab = 'appearance'">外观</button>
       </nav>
 
@@ -442,6 +530,69 @@ onMounted(async () => {
                 </div>
               </div>
               <button v-if="!k.revoked_at" class="btn btn--sm btn--danger" :disabled="keysBusy" @click="revokeKey(k)">吊销</button>
+            </li>
+          </ul>
+        </template>
+
+        <template v-else-if="tab === 'webhooks'">
+          <h2>Webhook</h2>
+          <p class="faint" style="font-size: 13px">
+            帖子发布、评论、直播开播等事件发生时，向你的地址 POST 一份 JSON。请求带
+            <code>X-OpenForum-Signature: sha256=…</code>，用创建时给的密钥对原始 body 做 HMAC-SHA256 即可校验。
+          </p>
+
+          <div v-if="freshSecret" class="notice" style="background: rgba(110,231,183,0.1); color: var(--accent)">
+            <div style="font-size: 13px; margin-bottom: 6px">签名密钥（只显示这一次，请保存）：</div>
+            <code style="word-break: break-all; font-size: 12.5px">{{ freshSecret }}</code>
+          </div>
+
+          <div class="field">
+            <label>接收地址（https 推荐，必须是公网可访问的 http(s) 地址）</label>
+            <input v-model="hookForm.url" class="input" placeholder="https://example.com/openforum/hook" />
+          </div>
+          <div class="field">
+            <label>订阅事件</label>
+            <div class="row wrap" style="gap: 8px">
+              <label v-for="ev in hookCatalogue" :key="ev" class="pill" style="cursor: pointer; gap: 6px">
+                <input type="checkbox" :checked="hookForm.events.includes(ev)" @change="toggleHookEvent(ev)" />
+                {{ ev }}
+              </label>
+            </div>
+            <span class="faint" style="font-size: 12px">也可以在请求体里用 <code>"*"</code> 订阅全部；没人订阅时事件不产生任何开销。</span>
+          </div>
+          <button class="btn btn--primary" :disabled="hookBusy || !hookForm.url.trim() || !hookForm.events.length" @click="createHook">创建 Webhook</button>
+
+          <div class="divider" />
+          <h3 style="font-size: 15px">已有订阅</h3>
+          <p v-if="!hooks.length" class="faint" style="font-size: 13px">还没有任何 Webhook。</p>
+          <ul class="sessions">
+            <li v-for="h in hooks" :key="h.id" class="session" style="display: block">
+              <div class="row row--between wrap" style="gap: 8px">
+                <div style="min-width: 0">
+                  <div style="font-size: 14px; word-break: break-all">{{ h.url }}</div>
+                  <div class="faint" style="font-size: 12px; margin-top: 3px">
+                    {{ h.events.split(',').join(' · ') }}
+                    <span v-if="h.fail_count"> · 连续失败 {{ h.fail_count }} 次</span>
+                  </div>
+                </div>
+                <div class="row" style="gap: 6px">
+                  <button class="btn btn--sm" :disabled="hookBusy" @click="testHook(h)">发测试</button>
+                  <button class="btn btn--sm" @click="showDeliveries(h)">投递记录</button>
+                  <button class="btn btn--sm" :class="{ 'btn--danger': h.active }" :disabled="hookBusy" @click="toggleHook(h)">
+                    {{ h.active ? '暂停' : '启用' }}
+                  </button>
+                  <button class="btn btn--sm btn--danger" :disabled="hookBusy" @click="removeHook(h)">删除</button>
+                </div>
+              </div>
+              <div v-if="deliveryMap[h.id]" style="margin-top: 8px">
+                <p v-if="!deliveryMap[h.id].length" class="faint" style="font-size: 12px; margin: 0">还没有投递记录。</p>
+                <div v-for="d in deliveryMap[h.id]" :key="d.id" class="faint" style="font-size: 12px; padding: 3px 0">
+                  {{ new Date(d.created_at).toLocaleString() }} · {{ d.event }} ·
+                  <span :style="{ color: d.status === 'success' ? 'var(--accent)' : d.status === 'failed' ? 'var(--danger)' : undefined }">{{ d.status }}</span>
+                  · {{ d.attempts }} 次
+                  <span v-if="d.last_error"> · {{ d.last_error }}</span>
+                </div>
+              </div>
             </li>
           </ul>
         </template>

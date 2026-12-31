@@ -155,6 +155,16 @@ onMounted(load)
         </header>
 
         <h1 class="article__title">{{ post.title }}</h1>
+        <div v-if="post.collections?.length" class="row wrap" style="gap: 6px; margin-bottom: 8px">
+          <router-link
+            v-for="c in post.collections"
+            :key="c.id"
+            :to="`/collections/${c.slug}`"
+            class="pill pill--accent"
+          >
+            收录于《{{ c.title }}》第 {{ c.position }} 篇
+          </router-link>
+        </div>
         <div class="row wrap" style="gap: 6px">
           <span v-if="post.category_name" class="pill">{{ post.category_name }}</span>
           <router-link v-for="t in tags" :key="t" :to="`/tag/${encodeURIComponent(t)}`" class="pill"># {{ t }}</router-link>

@@ -353,6 +353,10 @@ func (s *Service) StartLive(ctx context.Context, actorID uint64, actorRole strin
 		}
 		_ = s.DB.WithContext(ctx).Model(&model.LiveReminder{}).Where("id IN ?", ids).Update("notified", true).Error
 	}
+	s.publishEvent(ctx, "live.started", map[string]interface{}{
+		"live_id": l.ID, "host_id": l.HostID, "title": l.Title,
+		"url": fmt.Sprintf("/live/%d", l.ID),
+	})
 	views, err := s.liveViews(ctx, []model.LiveSession{*l}, actorID)
 	if err != nil {
 		return nil, err
@@ -374,6 +378,9 @@ func (s *Service) EndLive(ctx context.Context, actorID uint64, actorRole string,
 	if err := s.DB.WithContext(ctx).Save(l).Error; err != nil {
 		return nil, err
 	}
+	s.publishEvent(ctx, "live.ended", map[string]interface{}{
+		"live_id": l.ID, "host_id": l.HostID, "title": l.Title,
+	})
 	views, err := s.liveViews(ctx, []model.LiveSession{*l}, actorID)
 	if err != nil {
 		return nil, err

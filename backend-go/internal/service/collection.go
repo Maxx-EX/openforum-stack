@@ -410,3 +410,51 @@ func (s *Service) ReorderCollection(ctx context.Context, viewerID uint64, role s
 		return nil
 	})
 }
+
+// PostCollectionRef is the back-reference shown on a post: "this article is
+// part 3 of that series".
+type PostCollectionRef struct {
+	ID        uint64 `json:"id"`
+	Slug      string `json:"slug"`
+	Title     string `json:"title"`
+	Position  int    `json:"position"`
+	PostCount int64  `json:"post_count"`
+}
+
+// postCollectionRefs resolves the (visible) collections each post belongs to in
+// one query, so a list page does not fan out per card.
+func (s *Service) postCollectionRefs(ctx context.Context, viewerID uint64, posts []model.Post) map[uint64][]PostCollectionRef {
+	out := map[uint64][]PostCollectionRef{}
+	if len(posts) == 0 {
+		return out
+	}
+	ids := make([]uint64, 0, len(posts))
+	for _, p := range posts {
+		ids = append(ids, p.ID)
+	}
+	type row struct {
+		PostID     uint64
+		ID         uint64
+		Slug       string
+		Title      string
+		Position   int
+		PostCount  int64
+		OwnerID    uint64
+		Visibility string
+	}
+	var rows []row
+	s.DB.WithContext(ctx).Table("collection_items").
+		Select("collection_items.post_id, collections.id, collections.slug, collections.title, collection_items.position, collections.post_count, collections.owner_id, collections.visibility").
+		Joins("JOIN collections ON collections.id = collection_items.collection_id").
+		Where("collection_items.post_id IN ? AND collections.deleted_at IS NULL", ids).
+		Order("collections.updated_at DESC").Scan(&rows)
+	for _, r := range rows {
+		if r.Visibility == model.VisPrivate && r.OwnerID != viewerID {
+			continue
+		}
+		out[r.PostID] = append(out[r.PostID], PostCollectionRef{
+			ID: r.ID, Slug: r.Slug, Title: r.Title, Position: r.Position, PostCount: r.PostCount,
+		})
+	}
+	return out
+}
