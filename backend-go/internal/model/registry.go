@@ -15,7 +15,7 @@ func AllModels() []interface{} {
 		&Video{}, &VideoFile{}, &VideoTranscode{}, &VideoLike{}, &VideoPlayRecord{},
 		&Channel{}, &ChannelSubscription{},
 		&LiveSession{}, &LiveReminder{}, &LiveMessage{},
-		&Collection{}, &CollectionItem{},
+		&Collection{}, &CollectionItem{}, &CollectionSubscription{},
 		// messaging
 		&Conversation{}, &ConversationMember{}, &Message{}, &MessageReceipt{},
 		&GroupInvite{}, &PresenceEntry{},

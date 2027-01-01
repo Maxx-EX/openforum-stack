@@ -550,6 +550,8 @@ export interface Collection {
   owner_avatar: string
   is_owner: boolean
   can_edit: boolean
+  subscribed: boolean
+  subscriber_count: number
   items?: Post[]
   created_at: string
   updated_at: string
@@ -564,6 +566,9 @@ export const collectionApi = {
   addItem: (id: number, postID: number, note = '') => api.post<Collection>(`/collections/${id}/items`, { post_id: postID, note }),
   removeItem: (id: number, postID: number) => api.del(`/collections/${id}/items/${postID}`),
   reorder: (id: number, postIDs: number[]) => api.patch<{ reordered: boolean }>(`/collections/${id}/order`, { post_ids: postIDs }),
+  subscribe: (slug: string) => api.post<Collection>(`/collections/${slug}/subscribe`),
+  unsubscribe: (slug: string) => api.del<Collection>(`/collections/${slug}/subscribe`),
+  mySubscriptions: (params: Record<string, unknown> = {}) => api.get<Paged<Collection>>('/me/collection-subscriptions', params),
 }
 
 export interface APIKey {

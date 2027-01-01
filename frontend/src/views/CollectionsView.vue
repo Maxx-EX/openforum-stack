@@ -18,11 +18,14 @@ const loading = ref(true)
 const showForm = ref(false)
 const saving = ref(false)
 const form = ref({ title: '', summary: '', visibility: 'public' })
+const scope = ref<'all' | 'mine'>('all')
 
 async function load() {
   loading.value = true
   try {
-    const res = await collectionApi.list({ page: 1, page_size: 30 })
+    const res = scope.value === 'mine'
+      ? await collectionApi.mySubscriptions({ page: 1, page_size: 30 })
+      : await collectionApi.list({ page: 1, page_size: 30 })
     items.value = res.items
   } catch (e) {
     ui.toast(errorMessage(e), 'error')
@@ -53,11 +56,27 @@ async function submit() {
   }
 }
 
+async function switchScope(next: 'all' | 'mine') {
+  if (scope.value === next) return
+  if (next === 'mine' && !auth.isAuthed) {
+    router.push({ name: 'login', query: { next: '/collections' } })
+    return
+  }
+  scope.value = next
+  await load()
+}
+
 onMounted(load)
 </script>
 
 <template>
   <div class="page">
+    <h1 style="font-size: 24px; margin: 0 0 4px">合集</h1>
+    <p class="muted" style="margin: 0 0 14px; font-size: 13.5px">有人按顺序整理的好文章，可以关注一个合集，等它更新。</p>
+    <div class="row" style="gap: 8px; margin-bottom: 16px">
+      <button class="btn btn--sm" :class="{ 'btn--primary': scope === 'all' }" @click="switchScope('all')">全部合集</button>
+      <button class="btn btn--sm" :class="{ 'btn--primary': scope === 'mine' }" @click="switchScope('mine')">我关注的</button>
+    </div>
     <div class="row row--between wrap" style="margin-bottom: 16px">
       <div>
         <h1 style="margin: 0 0 4px; font-size: 22px">合集</h1>

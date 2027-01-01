@@ -24,3 +24,11 @@ type CollectionItem struct {
 	Position     int    `gorm:"default:0" json:"position"`
 	Note         string `gorm:"size:255" json:"note"`
 }
+
+// CollectionSubscription is a reader following a series; new items fan out as
+// one in-app notification per subscriber.
+type CollectionSubscription struct {
+	Base
+	CollectionID uint64 `gorm:"uniqueIndex:idx_collection_sub;not null" json:"collection_id"`
+	UserID       uint64 `gorm:"uniqueIndex:idx_collection_sub;index;not null" json:"user_id"`
+}

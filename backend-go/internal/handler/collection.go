@@ -139,3 +139,37 @@ func (h *Handler) ReorderCollection(c *gin.Context) {
 	}
 	httpx.OK(c, gin.H{"reordered": true})
 }
+
+// SubscribeCollection handles POST /collections/:id/subscribe (:id is the slug).
+func (h *Handler) SubscribeCollection(c *gin.Context) {
+	actor := me(c)
+	v, err := h.Svc.SubscribeCollection(c.Request.Context(), actor.UserID, actor.Role, c.Param("id"))
+	if err != nil {
+		h.err(c, err)
+		return
+	}
+	httpx.OK(c, v)
+}
+
+// UnsubscribeCollection handles DELETE /collections/:id/subscribe.
+func (h *Handler) UnsubscribeCollection(c *gin.Context) {
+	actor := me(c)
+	v, err := h.Svc.UnsubscribeCollection(c.Request.Context(), actor.UserID, actor.Role, c.Param("id"))
+	if err != nil {
+		h.err(c, err)
+		return
+	}
+	httpx.OK(c, v)
+}
+
+// MyCollectionSubscriptions handles GET /me/collection-subscriptions.
+func (h *Handler) MyCollectionSubscriptions(c *gin.Context) {
+	page, size := paging(c)
+	actor := me(c)
+	items, meta, err := h.Svc.CollectionSubscriptions(c.Request.Context(), actor.UserID, actor.Role, page, size)
+	if err != nil {
+		h.err(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"items": items, "page": meta})
+}

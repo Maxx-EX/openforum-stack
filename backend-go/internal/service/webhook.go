@@ -128,7 +128,22 @@ func (s *Service) deliverWebhook(h model.Webhook, d model.WebhookDelivery, body 
 		time.Sleep(time.Duration(attempt*attempt) * time.Second)
 	}
 	s.finishDelivery(d.ID, "failed", 3, lastErr)
-	s.DB.Model(&model.Webhook{}).Where("id = ?", h.ID).UpdateColumn("fail_count", h.FailCount+1)
+	fails := h.FailCount + 1
+	s.DB.Model(&model.Webhook{}).Where("id = ?", h.ID).UpdateColumn("fail_count", fails)
+	if fails == 5 || fails == 20 {
+		// 5 is the point where an operator wants to know; 20 is where we stop
+		// burning retries on a dead endpoint.
+		if fails >= 20 {
+			s.DB.Model(&model.Webhook{}).Where("id = ?", h.ID).UpdateColumn("active", false)
+		}
+		s.Notify(context.Background(), NotifyInput{
+			UserID: h.OwnerID, Type: model.NotifySystem, ActorID: 0,
+			TargetType: "webhook", TargetID: h.ID,
+			Title: fmt.Sprintf("Webhook failed %d times in a row", fails),
+			Body:  truncate(lastErr, 180) + " · " + h.URL,
+			URL:   "/settings?tab=webhooks",
+		})
+	}
 }
 
 func (s *Service) finishDelivery(id uint64, status string, attempts int, errMsg string) {

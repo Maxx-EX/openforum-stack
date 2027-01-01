@@ -266,6 +266,7 @@ const (
 	NotifyCertification = "certification"
 	NotifyMessage       = "message"
 	NotifyOrder         = "order"
+	NotifyCollection    = "collection"
 )
 
 // Notification is an in-app notification.

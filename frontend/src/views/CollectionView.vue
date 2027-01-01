@@ -87,6 +87,25 @@ async function move(index: number, delta: number) {
   }
 }
 
+async function toggleSubscribe() {
+  if (!col.value) return
+  if (!auth.isAuthed) {
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  busy.value = true
+  try {
+    col.value = col.value.subscribed
+      ? await collectionApi.unsubscribe(col.value.slug)
+      : await collectionApi.subscribe(col.value.slug)
+    ui.toast(col.value.subscribed ? '已关注，新文章会通知你' : '已取消关注', 'success')
+  } catch (e) {
+    ui.toast(errorMessage(e), 'error')
+  } finally {
+    busy.value = false
+  }
+}
+
 async function removeCollection() {
   if (!col.value) return
   if (!window.confirm(`删除合集「${col.value.title}」？帖子本身不会被删除。`)) return
@@ -112,14 +131,28 @@ onMounted(load)
           <div style="min-width: 0">
             <h1 style="margin: 0 0 6px; font-size: 22px">{{ col.title }}</h1>
             <p v-if="col.summary" class="muted" style="margin: 0 0 10px; font-size: 14px">{{ col.summary }}</p>
-            <div class="row" style="gap: 8px">
+            <div class="row wrap" style="gap: 8px">
               <UserAvatar :src="col.owner_avatar" :name="col.owner_name" :size="22" />
-              <span class="faint" style="font-size: 12px">{{ col.owner_name }} · {{ col.post_count }} 篇 · 更新于 {{ new Date(col.updated_at).toLocaleDateString() }}</span>
+              <span class="faint" style="font-size: 12px">
+                {{ col.owner_name }} · {{ col.post_count }} 篇 · {{ col.subscriber_count || 0 }} 人关注 · 更新于
+                {{ new Date(col.updated_at).toLocaleDateString() }}
+              </span>
             </div>
           </div>
-          <div v-if="col.can_edit" class="row" style="gap: 8px">
+          <div class="row" style="gap: 8px">
+            <button
+              v-if="!col.is_owner"
+              class="btn btn--sm"
+              :class="{ 'btn--primary': !col.subscribed }"
+              :disabled="busy"
+              @click="toggleSubscribe"
+            >
+              {{ col.subscribed ? '已关注' : '关注合集' }}
+            </button>
+            <template v-if="col.can_edit">
             <button class="btn btn--sm btn--primary" @click="openPicker">{{ picker ? '收起选文' : '＋ 添加我的帖子' }}</button>
             <button class="btn btn--sm btn--danger" @click="removeCollection">删除合集</button>
+            </template>
           </div>
         </div>
 

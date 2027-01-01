@@ -25,7 +25,7 @@ type NotifyInput struct {
 
 var defaultNotifyPrefs = map[string]bool{
 	"like": true, "comment": true, "reply": true, "follow": true, "mention": true,
-	"system": true, "moderation": true, "message": true, "certification": true,
+	"system": true, "moderation": true, "message": true, "certification": true, "collection": true,
 	"email": false, "push": true,
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"gorm.io/gorm"
@@ -30,6 +31,8 @@ type CollectionView struct {
 	OwnerAvatar string     `json:"owner_avatar"`
 	IsOwner     bool       `json:"is_owner"`
 	CanEdit     bool       `json:"can_edit"`
+	Subscribed  bool       `json:"subscribed"`
+	Subscribers int64      `json:"subscriber_count"`
 	Items       []PostView `json:"items,omitempty"`
 }
 
@@ -111,11 +114,37 @@ func (s *Service) collectionViews(ctx context.Context, rows []model.Collection, 
 		avatar[p.UserID] = p.AvatarURL
 	}
 	staff := roleRank(role) >= roleRank(model.RoleModerator)
+	ids := make([]uint64, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	counts := map[uint64]int64{}
+	var agg []struct {
+		CollectionID uint64
+		N            int64
+	}
+	_ = s.DB.WithContext(ctx).Model(&model.CollectionSubscription{}).
+		Select("collection_id, count(*) as n").Where("collection_id IN ?", ids).
+		Group("collection_id").Scan(&agg).Error
+	for _, a := range agg {
+		counts[a.CollectionID] = a.N
+	}
+	subscribed := map[uint64]bool{}
+	if viewerID != 0 {
+		var mine []uint64
+		_ = s.DB.WithContext(ctx).Model(&model.CollectionSubscription{}).
+			Where("user_id = ? AND collection_id IN ?", viewerID, ids).
+			Pluck("collection_id", &mine).Error
+		for _, id := range mine {
+			subscribed[id] = true
+		}
+	}
 	for _, r := range rows {
 		out = append(out, CollectionView{
 			Collection: r, OwnerName: name[r.OwnerID], OwnerHandle: name[r.OwnerID],
 			OwnerAvatar: avatar[r.OwnerID], IsOwner: viewerID == r.OwnerID,
-			CanEdit: viewerID == r.OwnerID || staff,
+			CanEdit:    viewerID == r.OwnerID || staff,
+			Subscribed: subscribed[r.ID], Subscribers: counts[r.ID],
 		})
 	}
 	return out, nil
@@ -212,6 +241,84 @@ func (s *Service) CollectionDetail(ctx context.Context, viewerID uint64, role, s
 		view.Items = decorated
 	}
 	return &view, nil
+}
+
+// SubscribeCollection makes the caller a follower of a public series.
+func (s *Service) SubscribeCollection(ctx context.Context, viewerID uint64, role, slug string) (*CollectionView, error) {
+	col, err := s.collectionForSub(ctx, viewerID, role, slug)
+	if err != nil {
+		return nil, err
+	}
+	sub := model.CollectionSubscription{CollectionID: col.ID, UserID: viewerID}
+	if err := s.DB.WithContext(ctx).Where("collection_id = ? AND user_id = ?", col.ID, viewerID).
+		FirstOrCreate(&sub).Error; err != nil {
+		return nil, err
+	}
+	return s.CollectionDetail(ctx, viewerID, role, col.Slug)
+}
+
+// UnsubscribeCollection drops the follow edge; an absent edge is not an error.
+func (s *Service) UnsubscribeCollection(ctx context.Context, viewerID uint64, role, slug string) (*CollectionView, error) {
+	col, err := s.collectionForSub(ctx, viewerID, role, slug)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.DB.WithContext(ctx).
+		Where("collection_id = ? AND user_id = ?", col.ID, viewerID).
+		Delete(&model.CollectionSubscription{}).Error; err != nil {
+		return nil, err
+	}
+	return s.CollectionDetail(ctx, viewerID, role, col.Slug)
+}
+
+func (s *Service) collectionForSub(ctx context.Context, viewerID uint64, role, slug string) (*model.Collection, error) {
+	var col model.Collection
+	if err := s.DB.WithContext(ctx).Where("slug = ?", slug).First(&col).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if col.Visibility != model.VisPublic && viewerID != col.OwnerID && roleRank(role) < roleRank(model.RoleModerator) {
+		return nil, ErrNotFound
+	}
+	return &col, nil
+}
+
+// CollectionSubscriptions lists the series a reader follows.
+func (s *Service) CollectionSubscriptions(ctx context.Context, viewerID uint64, role string, page, size int) ([]CollectionView, map[string]interface{}, error) {
+	if page < 1 {
+		page = 1
+	}
+	if size < 1 || size > 50 {
+		size = 20
+	}
+	var ids []uint64
+	s.DB.WithContext(ctx).Model(&model.CollectionSubscription{}).
+		Select("collection_id").Where("user_id = ?", viewerID).
+		Order("id DESC").Offset((page-1)*size).Limit(size).Pluck("collection_id", &ids)
+	if len(ids) == 0 {
+		return []CollectionView{}, map[string]interface{}{"page": page, "size": size, "total": 0}, nil
+	}
+	var rows []model.Collection
+	s.DB.WithContext(ctx).Where("id IN ?", ids).Find(&rows)
+	byID := map[uint64]model.Collection{}
+	for _, r := range rows {
+		byID[r.ID] = r
+	}
+	ordered := make([]model.Collection, 0, len(ids))
+	for _, id := range ids {
+		if r, ok := byID[id]; ok {
+			ordered = append(ordered, r)
+		}
+	}
+	views, err := s.collectionViews(ctx, ordered, viewerID, role)
+	if err != nil {
+		return nil, nil, err
+	}
+	var total int64
+	s.DB.WithContext(ctx).Model(&model.CollectionSubscription{}).Where("user_id = ?", viewerID).Count(&total)
+	return views, map[string]interface{}{"page": page, "size": size, "total": total}, nil
 }
 
 // CreateCollection opens a series owned by the caller.
@@ -335,7 +442,38 @@ func (s *Service) AddCollectionItem(ctx context.Context, viewerID uint64, role s
 	}); err != nil {
 		return nil, err
 	}
+	s.notifyCollectionSubscribers(ctx, &col, &post, item.Position)
 	return s.CollectionDetail(ctx, viewerID, role, col.Slug)
+}
+
+// notifyCollectionSubscribers tells followers that a series gained an entry.
+func (s *Service) notifyCollectionSubscribers(ctx context.Context, col *model.Collection, post *model.Post, position int) {
+	if col == nil || post == nil {
+		return
+	}
+	ownerID := col.OwnerID
+	title := col.Title
+	slug := col.Slug
+	postURL := "/p/" + post.PublicID
+	postTitle := post.Title
+	pos := position
+	go func() {
+		bg, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		var subs []uint64
+		s.DB.WithContext(bg).Model(&model.CollectionSubscription{}).
+			Where("collection_id = ?", col.ID).Order("id DESC").Limit(1000).Pluck("user_id", &subs)
+		for _, uid := range subs {
+			s.Notify(bg, NotifyInput{
+				UserID: uid, Type: model.NotifyCollection, ActorID: ownerID,
+				TargetType: "collection", TargetID: col.ID,
+				Title: "New entry in " + title,
+				Body:  fmt.Sprintf("#%d %s", pos, postTitle),
+				URL:   postURL,
+			})
+		}
+		_, _ = slug, postURL
+	}()
 }
 
 // RemoveCollectionItem drops one post and compacts the remaining order.
