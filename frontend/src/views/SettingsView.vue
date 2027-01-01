@@ -334,6 +334,7 @@ const prefLabels: Record<string, string> = {
   mention: '被提及',
   system: '系统公告',
   moderation: '审核结果',
+  collection: '合集更新',
   email: '邮件通知',
   push: '浏览器推送',
 }

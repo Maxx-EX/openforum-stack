@@ -58,6 +58,53 @@ func (h *Handler) RSS(c *gin.Context) {
 	c.Data(200, "application/rss+xml; charset=utf-8", []byte(b.String()))
 }
 
+// CollectionFeed handles GET /collections/:id/feed.xml (:id is the slug), so a
+// series can be followed outside the site — useful when the community is also
+// used as a changelog or a newsletter archive.
+func (h *Handler) CollectionFeed(c *gin.Context) {
+	ctx := c.Request.Context()
+	base := strings.TrimRight(h.Cfg.App.BaseURL, "/")
+	slug := c.Param("id")
+	view, err := h.Svc.CollectionDetail(ctx, 0, "", slug)
+	if err != nil {
+		c.String(404, "collection not found")
+		return
+	}
+
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
+	b.WriteString(`<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">` + "\n<channel>\n")
+	fmt.Fprintf(&b, "<title>%s</title>\n<link>%s/collections/%s</link>\n<description>%s</description>\n",
+		html.EscapeString(view.Title), html.EscapeString(base), html.EscapeString(view.Slug),
+		html.EscapeString(truncateRunes(view.Summary, 240)))
+	fmt.Fprintf(&b, "<language>zh-CN</language>\n<lastBuildDate>%s</lastBuildDate>\n",
+		time.Now().UTC().Format(time.RFC1123Z))
+	fmt.Fprintf(&b, `<atom:link href="%s/collections/%s/feed.xml" rel="self" type="application/rss+xml"/>`+"\n",
+		html.EscapeString(base), html.EscapeString(view.Slug))
+	items := view.Items
+	for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
+		items[i], items[j] = items[j], items[i] // newest entry first
+	}
+	for _, p := range items {
+		link := fmt.Sprintf("%s/p/%s", base, p.PublicID)
+		desc := strings.TrimSpace(p.Summary)
+		if desc == "" {
+			desc = truncateRunes(p.ContentText, 240)
+		}
+		fmt.Fprintf(&b, "<item>\n<title>%s</title>\n<link>%s</link>\n<guid isPermaLink=\"true\">%s</guid>\n",
+			html.EscapeString(p.Title), html.EscapeString(link), html.EscapeString(link))
+		if p.PublishedAt != nil {
+			fmt.Fprintf(&b, "<pubDate>%s</pubDate>\n", p.PublishedAt.UTC().Format(time.RFC1123Z))
+		}
+		fmt.Fprintf(&b, "<description>%s</description>\n", html.EscapeString(desc))
+		b.WriteString("</item>\n")
+	}
+	b.WriteString("</channel>\n</rss>\n")
+
+	c.Header("Cache-Control", "public, max-age=300")
+	c.Data(200, "application/rss+xml; charset=utf-8", []byte(b.String()))
+}
+
 // Sitemap handles GET /sitemap.xml for search engines: home, channels, tags and
 // the latest posts and member profiles.
 func (h *Handler) Sitemap(c *gin.Context) {
@@ -81,6 +128,11 @@ func (h *Handler) Sitemap(c *gin.Context) {
 	if err == nil {
 		for _, p := range posts {
 			add(fmt.Sprintf("%s/p/%s", base, p.PublicID), "weekly", "0.8")
+		}
+	}
+	if cols, _, err := h.Svc.ListCollections(ctx, 0, 0, 1, 100); err == nil {
+		for _, col := range cols {
+			add(base+"/collections/"+col.Slug, "weekly", "0.6")
 		}
 	}
 	if tags, err := h.Svc.TrendingTags(ctx, 50); err == nil {

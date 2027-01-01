@@ -319,7 +319,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("video.workers", 2)
 	v.SetDefault("video.segment_time", 6)
 
-	v.SetDefault("app.version", "1.6.0")
+	v.SetDefault("app.version", "1.7.0")
 	v.SetDefault("app.edition", "full")
 	v.SetDefault("payment.provider", "manual")
 	v.SetDefault("payment.stripe_secret", "")
@@ -375,7 +375,7 @@ func (c *Config) normalize() {
 			c.DB.Host, c.DB.Port, c.DB.User, c.DB.Password, c.DB.Name, c.DB.SSLMode)
 	}
 	if c.App.Version == "" {
-		c.App.Version = "1.6.0"
+		c.App.Version = "1.7.0"
 	}
 	if c.App.Edition == "" {
 		c.App.Edition = c.Modules.Edition

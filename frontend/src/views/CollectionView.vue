@@ -126,8 +126,9 @@ onMounted(load)
     <router-link to="/collections" class="btn btn--ghost btn--sm" style="margin-bottom: 12px">← 合集</router-link>
 
     <template v-if="col">
-      <header class="card card--pad" style="margin-bottom: 16px">
-        <div class="row row--between wrap">
+      <header class="card" style="margin-bottom: 16px; overflow: hidden">
+        <img v-if="col.cover_url" :src="col.cover_url" :alt="col.title" class="col-cover" />
+        <div class="card--pad row row--between wrap">
           <div style="min-width: 0">
             <h1 style="margin: 0 0 6px; font-size: 22px">{{ col.title }}</h1>
             <p v-if="col.summary" class="muted" style="margin: 0 0 10px; font-size: 14px">{{ col.summary }}</p>
@@ -153,6 +154,7 @@ onMounted(load)
             <button class="btn btn--sm btn--primary" @click="openPicker">{{ picker ? '收起选文' : '＋ 添加我的帖子' }}</button>
             <button class="btn btn--sm btn--danger" @click="removeCollection">删除合集</button>
             </template>
+            <a class="btn btn--sm" :href="`/api/v1/collections/${col.slug}/feed.xml`" target="_blank" rel="noopener">RSS</a>
           </div>
         </div>
 
@@ -192,6 +194,7 @@ onMounted(load)
 </template>
 
 <style scoped>
+.col-cover { display: block; width: 100%; aspect-ratio: 21 / 7; object-fit: cover; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .item { display: flex; gap: 12px; align-items: flex-start; }
 .item__index { flex: 0 0 30px; height: 30px; border-radius: 999px; display: grid; place-items: center; background: var(--bg-soft); border: 1px solid var(--line); font-size: 13px; color: var(--text-soft); margin-top: 14px; }

@@ -125,6 +125,7 @@ func New(o Options) *gin.Engine {
 		content.GET("/live/:id/messages", middleware.ModuleGate(cfg, "live"), h.LiveMessages)
 		content.GET("/collections", h.ListCollections)
 		content.GET("/collections/:id", h.CollectionDetail)
+		content.GET("/collections/:id/feed.xml", h.CollectionFeed)
 		content.GET("/plans", h.Plans)
 		content.GET("/certification/types", middleware.ModuleGate(cfg, "certification"), h.CertificationCatalog)
 		// Marketplace catalogue is public; buying needs a session (below).
